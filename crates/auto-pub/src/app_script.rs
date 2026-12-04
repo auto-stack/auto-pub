@@ -195,6 +195,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "v02" => stage_v02(&ctx),
         "v03" => stage_v03(&ctx),
         "v04" => stage_v04(&ctx),
+        "scrollkeep" => stage_scrollkeep(&ctx),
         "caret" => stage_caret(&ctx),
         _ => stage_main(&ctx),
     }
@@ -638,6 +639,8 @@ fn stage_main(ctx: &Ctx) {
     let reveals = count(&ctx.shared, "scroll.request");
     ctx.command(Cmd::Reveal(2, ty));
     wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "scroll.request").count() > reveals, 5000);
+        // 事件在同一轮轮询里先于状态写入：先让一轮结束，再等目标清空。
+        std::thread::sleep(Duration::from_millis(150));
     wait(&ctx.shared, |s| s.state["scroll"]["target"].is_null(), 15_000);
     std::thread::sleep(Duration::from_millis(300));
     let stale_at = Instant::now();
@@ -1024,6 +1027,8 @@ fn resize(ctx: &Ctx, hwnd: isize, scale: f32, w: f32, h: f32) -> Value {
 
 /// 等一次定位结束：先等滚轮闭环登记目标，再等它到达。
 fn scroll_done(ctx: &Ctx) {
+        // 事件在同一轮轮询里先于状态写入：先让一轮结束，再等目标清空。
+        std::thread::sleep(Duration::from_millis(150));
     wait(&ctx.shared, |s| s.state["scroll"]["target"].is_null(), 15_000);
     std::thread::sleep(Duration::from_millis(400));
 }
@@ -1714,5 +1719,36 @@ fn stage_v04(ctx: &Ctx) {
 
     let pass = checks.iter().all(|c| c["pass"] == true);
     ctx.log("v04.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.command(Cmd::Exit);
+}
+
+/// 诊断：改稿并重新排版后，页面视口的滚动位置是否保留。
+fn stage_scrollkeep(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let source = get(&ctx.shared, |s| s.editor_text.clone());
+    ctx.command(Cmd::Reveal(3, 100.0));
+    std::thread::sleep(Duration::from_millis(1500));
+    ctx.command(Cmd::Reveal(3, 100.0));
+    std::thread::sleep(Duration::from_millis(150));
+    wait(&ctx.shared, |s| s.state["scroll"]["target"].is_null(), 15_000);
+    let before = get(&ctx.shared, |s| json!({ "y": s.scroll_y, "scroll": s.state["scroll"].clone() }));
+    let rev = ctx.layout_revision();
+    ctx.command(Cmd::SetText(format!("{source}
+
+补一段。
+")));
+    let mut trace = Vec::new();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(12) {
+        trace.push(json!({ "ms": started.elapsed().as_millis() as u64, "y": get(&ctx.shared, |s| s.scroll_y), "status": get(&ctx.shared, |s| s.state["status"].clone()), "display": get(&ctx.shared, |s| s.display_revision) }));
+        if get(&ctx.shared, |s| s.state["layoutRevision"].as_u64().unwrap_or(0)) > rev && Ctx::settled(&ctx.shared.lock().unwrap()) && get(&ctx.shared, |s| s.pages_loaded) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let after = get(&ctx.shared, |s| json!({ "y": s.scroll_y, "scroll": s.state["scroll"].clone() }));
+    ctx.log("scrollkeep", json!({ "before": before, "after": after, "trace": trace }));
+    ctx.shot("scrollkeep.png");
     ctx.command(Cmd::Exit);
 }

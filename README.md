@@ -8,6 +8,7 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 - [交付路线](docs/roadmap.md)
 - [实施计划](docs/plans/README.md)
 - [界面参考图索引](docs/ui-references.md)
+- [原生论文工作区规范](docs/specs/native-paper-workspace.md)
 
 ## 运行（阶段 1，Windows）
 
@@ -35,7 +36,8 @@ node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性�
 | Ctrl+S | 保存（未命名稿转入另存） |
 | Ctrl+B / Ctrl+G | 源稿光标处 → 页面；选中的页面块 → 源稿 |
 | Ctrl+J / Ctrl+K | 下一个 / 上一个页面块 |
-| Ctrl+D / Ctrl+L | 诊断面板 / 版式方案面板 |
+| Ctrl+D | 诊断抽屉（收起 / 展开） |
+| Ctrl+L | 导航栏「文件」页里的版式方案面板；版式工作区在顶部「版式」页签 |
 | Ctrl+F | 查找栏（正则高亮，「下一个」跳转） |
 | Ctrl+E | 导出 PDF |
 

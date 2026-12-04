@@ -1,0 +1,11 @@
+{"ts":1796389576947,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","D:\\autostack\\plan-artifacts\\plan-005\\final\\rec","--stage","crash"],"pid":48124}
+{"ts":1796389579318,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796389579522,"kind":"doc.opened","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","resourceRoot":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper","chars":3041,"preset":"academic-1col"}
+{"ts":1796389580109,"kind":"session.opened","sourcePath":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","sidecarPid":80232}
+{"ts":1796389580149,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":9}
+{"ts":1796389588470,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":4,"pdfHash":"899c27a3ce0215d1de282ef66a35ec505975c3162f998311e5ea0c60b3b6f359","diagnostics":[],"timingsMs":null}
+{"ts":1796389588470,"kind":"link.block","cursor":[0,0],"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2,"anchorPt":[62.36000061035156,62.36000061035156],"displayRevision":2,"displayIsCurrent":true,"cleared":false}
+{"ts":1796389590352,"kind":"script.text","chars":3078,"docRevision":1}
+{"ts":1796389590356,"kind":"draft.written","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","chars":3078,"updatedMs":1796389590352}
+{"ts":1796389590374,"kind":"crash.draft","written":true,"diskHash":"710ec00fc71b9e6b7060e9f0c7c3d9308632e398caa30e8102df76e37cb4c3b7","dirty":true,"recoveryRoot":"C:\\Users\\zhaop\\AppData\\Local\\AutoPub\\recovery"}
+{"ts":1796389590389,"kind":"app.exit","dirty":true}

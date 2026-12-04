@@ -1,0 +1,15 @@
+{"ts":1796389549368,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","D:\\autostack\\plan-artifacts\\plan-005\\final\\rec","--stage","crash"],"pid":74448}
+{"ts":1796389552011,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796389552278,"kind":"doc.opened","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","resourceRoot":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper","chars":3004,"preset":"academic-1col"}
+{"ts":1796389552294,"kind":"recovery","text":"发现上次异常退出时未保存的修改（草稿时间戳 1796389454490）。磁盘上是已保存的版本；恢复后仍是未保存状态。","choices":["恢复未保存的修改","丢弃草稿"]}
+{"ts":1796389552812,"kind":"session.opened","sourcePath":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","sidecarPid":71700}
+{"ts":1796389552853,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":8}
+{"ts":1796389559093,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":4,"pdfHash":"162aeaf282b55e6328b1d65f8e323afe4622cc96a91a5281bf52ad10c9620da1","diagnostics":[],"timingsMs":null}
+{"ts":1796389559093,"kind":"link.block","cursor":[0,0],"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2,"anchorPt":[62.36000061035156,62.36000061035156],"displayRevision":2,"displayIsCurrent":true,"cleared":false}
+{"ts":1796389559372,"kind":"recovery","choice":"丢弃草稿","index":1}
+{"ts":1796389559373,"kind":"draft.discarded","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","deleted":true}
+{"ts":1796389559400,"kind":"script.draft-discarded","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad"}
+{"ts":1796389559414,"kind":"script.text","chars":3041,"docRevision":1}
+{"ts":1796389559417,"kind":"draft.written","path":"D:\\autostack\\plan-artifacts\\plan-005\\final\\rec\\paper\\paper.ad","chars":3041,"updatedMs":1796389559414}
+{"ts":1796389559431,"kind":"crash.draft","written":true,"diskHash":"efbbcb3a8a319fb50113e0c68fc7d8da6e32a43402a3615d49c930f25d8a88c3","dirty":true,"recoveryRoot":"C:\\Users\\zhaop\\AppData\\Local\\AutoPub\\recovery"}
+{"ts":1796389559452,"kind":"app.exit","dirty":true}

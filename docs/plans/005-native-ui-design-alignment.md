@@ -6,8 +6,9 @@ author: [codex]
 created_at: 2026-12-04T03:25:18Z
 updated_at: 2026-12-04T03:34:10Z
 plan_revision: 2
-current_step: 5
+current_step: 6
 total_steps: 6
+execution_done: true
 depends_on: [PLAN-001, PLAN-002, PLAN-003, PLAN-004]
 affects: [auto-pub]
 supersedes_spec_components: []
@@ -123,7 +124,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
   - owner_stage 为 work，依赖 T-02。更新 `diagnostics_panel` 与诊断定位的显示状态，通过 V-03 核对当前版诊断和旧页。对应 AC-03。
 - [x] T-05 改造 PDF 导出弹窗
   - owner_stage 为 work，依赖 T-03、T-04。在 `app.rs`、`app_view.rs` 的真实导出入口绑定弹窗和当前产物，保留写入前核对。在 `app_script.rs` 接入 V-04 和新截图，回放成功、警告、取消、过期、阻塞和覆盖拒绝。对应 AC-04。
-- [ ] T-06 原生回放与图稿复审
+- [x] T-06 原生回放与图稿复审
   - owner_stage 为 review，依赖 T-01～T-05。执行 `cargo test --release`、`node --test tests/session.test.mjs`，按 004 原生入口和本计划 V-01～V-05 核对证据。复审 SD-01、SD-02 与实测一致后交付。对应 AC-05。
 
 ## 9. 复审记录
@@ -141,6 +142,8 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 2026-12-04 T-04 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-05。V-03 的 9 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §9。
 
 2026-12-04 T-05 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-06。V-04 的 10 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §10；弹窗初始焦点与 Tab 顺序未验证。
+
+2026-12-04 T-06 完成，work 阶段收口。stage 为 work，outcome 为 partial（AC-01 的选区部分待 G-04，AC-05 的人工项沿用），`execution_done`。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`，基线 `main` 的 `e429617`。依赖版本：auto-ui `ec2dcf32`、auto-lang `cc2df856`、auto-down `680255b`、auto-man `dc6edc4`。最终版本上 V-01～V-05、004 主流程两档 DPI、恢复草稿全部通过，`cargo test --release` 与 `node --test` 通过；记录见 [005 结果](evidence/005-results.md) §11。规范增量 SD-01、SD-02 写入 [`docs/specs/native-paper-workspace.md`](../specs/native-paper-workspace.md)。待评审持有的门槛：复审规范增量与截图；弹窗初始焦点与 Tab 顺序、125% / 150% DPI、真实输入法仍未验证。
 
 ## 10. 待澄清事项
 

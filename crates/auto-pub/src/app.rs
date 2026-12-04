@@ -278,6 +278,11 @@ impl std::fmt::Debug for App {
     }
 }
 
+/// 诊断用：`AUTOPUB_UI_OFF=strip,gate,marker` 关掉相应的界面片段，定位视图树的改动来源。
+pub(crate) fn ui_off(name: &str) -> bool {
+    std::env::var("AUTOPUB_UI_OFF").map(|v| v.split(',').any(|part| part == name)).unwrap_or(false)
+}
+
 pub(crate) fn btn(label: &str, msg: Msg) -> View<Msg> {
     View::button_styled(label.to_string(), msg, "text-neutral-900")
 }

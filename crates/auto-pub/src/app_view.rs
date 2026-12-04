@@ -141,7 +141,7 @@ impl App {
                     .child(text("▦ AutoPub", "text-sm font-bold text-neutral-800"))
                     .child(text(format!("— {}", self.title_line()), "text-sm text-neutral-600"))
                     .child(fill())
-                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() { PRIMARY } else { PRIMARY_OFF }))
+                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() || ui_off("gate") { PRIMARY } else { PRIMARY_OFF }))
                     .build(),
             )
             .child(
@@ -301,18 +301,25 @@ impl App {
 
         let mut column = View::col().style(&format!("flex-1 min-w-0 h-full min-h-0 gap-0")).child(bar.build());
         // 当前修订的排版未成功时，预览顶部持续标明正在显示的旧版本。
-        if let Some(display) = &self.preview.display {
-            if !self.preview.display_is_current() {
+        // 预览顶部的版本提示条固定占一行：布局样式不变，只切换背景色和文字。
+        // 若按状态增删节点或改它的高度，下面的滚动容器会被重建，已滚到的位置被重置
+        // （004 主流程的旧页点击因此点空）。
+        let stale = self.preview.display.as_ref().filter(|_| !self.preview.display_is_current());
+        let (strip_bg, strip_text, strip_text_style) = match stale {
+            Some(display) => {
                 let status = match self.preview.status {
                     Status::Error => "排版失败",
                     _ => "排版中",
                 };
-                column = column.child(View::row()
-                    .style(&format!("items-center gap-2 px-3 py-1 bg-amber-50 border-b border-amber-500 {BORDER}"))
-                    .child(text(format!("显示的是第 {} 版的旧页面 · 当前第 {} 版{status}", display.revision, self.preview.revision), "text-xs text-amber-800"))
-                    .build());
+                ("bg-amber-50 border-amber-500", format!("显示的是第 {} 版的旧页面 · 当前第 {} 版{status}", display.revision, self.preview.revision), "text-xs text-amber-800")
             }
-        }
+            None => match &self.preview.display {
+                Some(display) => ("bg-[#f4f3ec]", format!("预览：第 {} 版（当前修订）", display.revision), "text-xs text-neutral-600"),
+                None => ("bg-[#f4f3ec]", "预览：还没有排版结果".to_string(), "text-xs text-neutral-600"),
+            },
+        };
+        let strip_style = format!("items-center px-3 py-1 border-b {strip_bg} {BORDER}");
+        column = column.child(View::row().style(&strip_style).child(text(strip_text, strip_text_style)).build());
         // 双轴滚动：页面保持自然宽度，不被视口横向压扁。
         column = column.child(
             View::scrollable(View::col().spacing(PAGE_GAP as u16).style("p-6 items-start").children(self.page_views()).build())
@@ -386,7 +393,7 @@ impl App {
         if self.range_query.is_some() {
             bar = bar.child(text("已高亮所点块的源稿首行", "text-xs text-emerald-800"));
         }
-        if let Some(reason) = self.export_blocker() {
+        if let Some(reason) = self.export_blocker().filter(|_| !ui_off("gate")) {
             bar = bar.child(text(format!("导出不可用：{reason}"), "text-xs text-amber-800"));
         }
         bar.child(fill()).child(text(format!("第 {} 版", self.preview.revision), "text-xs text-neutral-700")).build()
@@ -490,7 +497,7 @@ impl App {
                 let (w, h) = (page.width * self.zoom, page.height * self.zoom);
                 // 页边标记：键盘或点击选中的块（深色）与光标所在块（浅色）。
                 let marker_y = |index: Option<usize>| index.and_then(|i| self.preview.origins().get(i)).filter(|o| o.page == number).map(|o| o.y * self.zoom);
-                let (selected_y, caret_y) = (marker_y(self.selected), marker_y(self.caret_block.filter(|_| self.caret_marker_shown())));
+                let (selected_y, caret_y) = (marker_y(self.selected), marker_y(self.caret_block.filter(|_| self.caret_marker_shown() && !ui_off("marker"))));
                 let marks: Vec<(f32, &str)> = selected_y.map(|y| (y, "bg-emerald-700")).into_iter().chain(caret_y.map(|y| (y, "bg-emerald-400"))).collect();
                 let mut marker = View::col().style("w-2 shrink-0 gap-0");
                 let mut at = 0.0;
