@@ -534,6 +534,10 @@ pub mod imp {
     pub fn find_main_window() -> Option<isize> {
         None
     }
+    /// 非 Windows 没有窗口枚举；001 探针把它当诊断信息，给空列表。
+    pub fn list_windows() -> Vec<String> {
+        Vec::new()
+    }
     pub fn set_dpi_unaware() -> bool {
         false
     }
