@@ -37,10 +37,13 @@
 
 | O-06 | auto-down | `origins[]` 只有块起点的页内坐标（`x`、`y`、`page`），没有范围尺寸，页面上无法给块着色。 | `state.display.origins[0]`。 | 锚点带块终点或页内矩形。005 T-01 发现。 |
 
+| O-07 | auto-ui | Linux（WSL2 Ubuntu 22.04 / WSLg）上 auto-pub 启动后约 2～3 秒以退出码 0 自行结束，stderr 打印三行 `Io error: Broken pipe (os error 32)`；先后 10 次启动（不带旁车 5 次、带旁车 5 次）中 6 次如此，其余存活到时限。窗口已创建（标题 AutoPub，1280×800，Wayland）。 | `auto-pub` 的 release 二进制直接启动，输出到文件，看退出时间与 stderr；记录见 [005 结果](005-results.md) 第 12 节。 | 消息来自窗口后端，auto-pub 没有输出。尚未在真实 Linux 桌面上复现，可能是 WSLg 特有；复现后再决定取修复号。005 T-06 后发现。 |
+| O-08 | auto-down | 新检出的源码缺少未入库的构建产物：`prototypes/publishing/host/doc-parse.mjs` 引用 `packages/engine/dist/parser.js`，直接运行会话时文档解析不可用。 | 干净检出后 `node --test tests/session.test.mjs`（auto-pub 侧）只过 1 / 6；执行 `pnpm install --frozen-lockfile` 与 `pnpm --filter @autodown/engine build` 后 6 / 6。 | 发布原型的 README 写明需要先构建引擎，或在 `fetch` 类准备脚本里带上这一步。另外 `scripts/fetch-typst.mjs` 回落失败后打印「failed」但退出码为 0。005 Linux 验证发现。 |
+
 ## 需要人工完成的验证
 
 | 项 | 为什么需要人 | 怎么做 |
 | --- | --- | --- |
 | 真实输入法写入、提交、撤销 | 脚本无法合成微软拼音等真实输入法 | 运行 `target/release/auto-pub.exe`，在编辑器里用输入法写中文，按 Ctrl+Z / Ctrl+Y；G-02 修复前撤销预期无效 |
 | 125% / 150% DPI | 需要改系统显示缩放 | 把 Windows 显示缩放设为 125% 或 150%，重跑 `auto-pub.exe --auto --out <abs>/run --stage main` 与 `auto-pub-probe.exe --auto --out <abs>/run` |
-| Linux 安装与启动 | 本会话只有 Windows 环境 | 在 Linux 上按根 `README.md` 准备依赖并运行；`wininput` 在非 Windows 下是空实现，取证脚本不适用 |
+| 真实 Linux 桌面上的启动与界面 | 005 只在 WSLg 上验证过：构建与测试通过，但启动 6 / 10 次自行退出（O-07），窗口内容未截图核实；`wininput` 在非 Windows 下是空实现，取证脚本不适用 | 在 Linux 桌面上按根 `README.md` 准备依赖并启动，看窗口是否稳定、内容是否渲染；多次启动记录 O-07 是否复现 |

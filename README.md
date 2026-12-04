@@ -14,8 +14,16 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 
 AutoPub 是 Rust 原生窗口（auto-ui-runtime 的 iced 后端），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
 
+`../auto-down` 必须先装依赖并构建引擎：出版层的 `host/doc-parse.mjs` 引用未入库的 `packages/engine/dist/parser.js`，缺少时会话打不开文档。
+
 ```powershell
-# 1) 排版环境（一次性）：typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0
+cd ../auto-down/autodown
+pnpm install --frozen-lockfile
+pnpm --filter @autodown/engine build
+```
+
+```powershell
+# 1) 排版环境（一次性，在仓库根目录执行）：typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0
 python -m venv .tools/venv
 .tools/venv/Scripts/python.exe -m pip install --only-binary=:all: -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt
 # 2) 模板执行端（AutoVM）：../auto-man/target/debug/auto.exe；不在该位置时设置 PLAN082_AUTO
@@ -43,4 +51,15 @@ node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性�
 
 另存、版式方案文件（`<稿名>.autopub.json`，用「保存为默认方案」写入）与恢复草稿（`%LOCALAPPDATA%\AutoPub\recovery`）的规则见 [002 结果](docs/plans/evidence/002-results.md)。当前状态与未完成项见 [实施计划](docs/plans/README.md) 与各计划的结果文档。
 
-Linux：代码有非 Windows 的空实现，但未安装、未运行，无证据。
+## Linux
+
+在 WSL2 Ubuntu 22.04（WSLg）上验证过：`cargo build --release`、`cargo test --release` 与 `node --test tests/session.test.mjs`（6 / 6）通过；应用启动 10 次里 6 次在 2～3 秒自行退出，原因在后端、未定位（[上游观察 O-07](docs/plans/evidence/upstream-gaps.md)）。真实 Linux 桌面未测，原生取证脚本（`--auto` 各阶段）在 Linux 上不可用。
+
+与 Windows 不同的准备步骤：
+
+- Python 依赖装进某个 Python 环境（如 `pip install --user -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt`），`auto` 是 `../auto-man/target/debug/auto`；不在默认位置时设置 `AUTOPUB_PYTHON`、`PLAN085_AUTO`。
+- `node` 要在 `PATH` 上，或设置 `AUTOPUB_NODE`；跑测试时 `PLAN085_PYTHON`、`PLAN082_AUTO`、`AUTOPUB_AUTODOWN` 同样生效。
+- 模板使用 Noto Serif SC / Noto Sans SC。缺字体时仍能排版，但状态是 `warning`（`unknown font family`），版式与 Windows 不同。
+- WSL 里 cargo 会继承 Windows 侧 git 配置的 `http.proxy`；代理在 WSL 里不可达时先执行 `export CARGO_HTTP_PROXY=""`。
+
+记录见 [005 结果 §12](docs/plans/evidence/005-results.md)。

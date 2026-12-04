@@ -23,7 +23,7 @@ def lines_of(page):
     for key in sorted(rows, reverse=True):
         chars = sorted(rows[key])
         lines.append({"x": round(chars[0][0], 2), "right": round(max(c[1] for c in chars), 2),
-                      "text": "".join(c[2] for c in chars)})
+                      "text": "".join(c[2] for c in chars), "chars": len(chars)})
     return lines
 
 
@@ -35,9 +35,11 @@ def main():
         page = pdf[number]
         width, height = page.get_size()
         lines = lines_of(page)
-        # 右半栏起始的行：左缘在页面中线以右，且不是居中短行。
-        right = [l for l in lines if l["x"] > width * 0.5 and (l["right"] - l["x"]) > width * 0.25]
-        left = [l for l in lines if l["x"] <= width * 0.25 and (l["right"] - l["x"]) > width * 0.25]
+        # 栏内文本行：宽度超过页宽 1/4 且至少 6 个字。字数下限排除公式上下标——
+        # 居中公式的上下标会按行高聚成单独一行，落在中线以右，会被误判成右栏行。
+        body = [l for l in lines if (l["right"] - l["x"]) > width * 0.25 and l["chars"] >= 6]
+        right = [l for l in body if l["x"] > width * 0.5]
+        left = [l for l in body if l["x"] <= width * 0.25]
         pages.append({"number": number + 1, "width": round(width, 2), "height": round(height, 2),
                       "leftColumnLines": len(left), "rightColumnLines": len(right),
                       "text": "\n".join(l["text"] for l in lines)})

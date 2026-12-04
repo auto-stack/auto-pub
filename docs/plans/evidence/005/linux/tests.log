@@ -1,0 +1,46 @@
+# WSL2 Ubuntu 22.04 / WSLg。auto-pub 源码为分支 f9373f5；第一段在 pdfgeom 修正前（P-01 失败），第二段在修正后。去掉了诊断转储的细节部分
+== versions
+v25.2.1
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+AttributeError: module 'pypdfium2' has no attribute '__version__'
+auto 0.1.0+unknown
+toolinfo {"id":1,"ok":true,"result":{"node":"v25.2.1","platform":"linux","arch":"x64","python":"/usr/bin/python3","typst":"0.15.2","pdfium":"5.15.2","pillow":"12.3.0","auto":"auto 0.1.0+unknown"}}
+exit 0 
+== node --test tests/session.test.mjs
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (6324.94285ms)
+✔ P-02 版本竞争：旧修订不能冒充当前页；换方案、换文件与资源根后结果绑定新身份 (9011.887905ms)
+✔ P-03 悬空引用：诊断与当前请求绑定，上次成功页保留独立身份，失败版拿不到 PDF，修复后进入新成功版 (3575.731267ms)
+✔ P-04 页图、来源、PDF 与清单关联一致；关闭回收并可重开 (4808.099196ms)
+✔ P-05 资源与版式参数：图片变化生成新排版；重复提交复用排版；纸张与栏数改变版式 (5561.590791ms)
+✔ T-01 依赖自检：toolinfo 报告实际工具版本 (78.446869ms)
+ℹ tests 6
+ℹ pass 5
+ℹ fail 1
+✖ failing tests:
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (6324.94285ms)
+  AssertionError [ERR_ASSERTION]: 单栏正文不应有右栏行
+node test exit=1 seconds=30
+== cargo test --release
+     Running unittests src/lib.rs (/home/visus/autopub-linux/target/release/deps/auto_pub-857f57a2adcafad3)
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/main.rs (/home/visus/autopub-linux/target/release/deps/auto_pub-d55b2441059981a1)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/probe.rs (/home/visus/autopub-linux/target/release/deps/auto_pub_probe-31d74a68e92bfe0a)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/winit_ping.rs (/home/visus/autopub-linux/target/release/deps/auto_pub_winit_ping-58a0f59aec6ee00c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/editor_ime.rs (/home/visus/autopub-linux/target/release/deps/editor_ime-c187bc732fcd68ad)
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.08s
+     Running tests/workspace.rs (/home/visus/autopub-linux/target/release/deps/workspace-01e91fad472b79d5)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test exit=0 seconds=10
+== launch with sidecar (5 x 12 s), events collected per run
+launch 1: exit=0 seconds=2 errors=3 events: app.start  
+launch 2: exit=124 seconds=12 errors=0 events: app.start  
+launch 3: exit=0 seconds=2 errors=3 events: app.start  
+launch 4: exit=124 seconds=12 errors=0 events: app.start  
+launch 5: exit=0 seconds=3 errors=3 events: app.start  
+
+# 修正 pdfgeom.py 后

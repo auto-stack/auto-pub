@@ -228,5 +228,35 @@ node --test tests/session.test.mjs：6 / 6
 | 弹窗的初始焦点、Tab 顺序、「保存 PDF…」的键盘触发 | 未验证，只验证了 Esc 关闭 |
 | 浅色主题下查找着色与当前行底色接近 | 截图里分不清，需要人工确认或加大色差 |
 | `AUTOPUB_UI_OFF=strip,gate,marker` | 保留的排查开关（默认关闭）：分别关掉预览顶部提示条、导出变灰与状态栏提示、光标块标记。用于定位视图树改动引起的滚动位置重置 |
-| 125% / 150% DPI、真实输入法、Linux | 未测，与 001～004 相同 |
+| 125% / 150% DPI、真实输入法 | 未测，与 001～004 相同 |
 | 诊断抽屉里的文字换行较窄 | 行宽随编辑栏，长消息会折成三四行；可接受，未调整 |
+
+## 12. Linux 构建、测试与启动（2026-12-04）
+
+环境：WSL2 Ubuntu 22.04（WSLg，Wayland）、rustc 与 cargo 同 Windows 侧版本、Node v25.2.1、Python 3.10 用户目录里的 typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0、`auto` 由 auto-man `dc6edc48` 源码构建（`0.1.0+unknown`）。auto-pub 取本分支 `f9373f5` 加第 12.1 节的测试修正，上游取各自已提交的源码，解压到 WSL 家目录，目标目录独立。这不是干净的机器：Python 与 Node 装在用户目录，`auto` 的版本字符串与 Windows 侧不同。
+
+| 项 | 结果 |
+| --- | --- |
+| `cargo build --release --bin auto-pub` | 通过（主分支 `e429617` 与本分支各一次，约 9 分钟） |
+| `cargo test --release` | lib 21、二进制 1、editor_ime 2（1 项忽略）、workspace 5，全部通过 |
+| `node --test tests/session.test.mjs` | 6 / 6，连跑两次；双栏 3 页 / 单栏 4 页，右栏行 17 / 0 |
+| 带旁车启动 5 次（各限 12 秒） | 2 次存活到超时且无错误；3 次在 2～3 秒以退出码 0 结束，各打印 3 行 `Io error: Broken pipe (os error 32)`，`events.jsonl` 只有 `app.start` |
+| 原生取证阶段（V-01～V-05、`main`） | 未跑：`wininput` 在 Linux 是空实现，脚本依赖向自身窗口投递鼠标滚轮与后台读取状态 |
+
+启动失败的三行 `Io error` 来自窗口后端，auto-pub 自己没有输出；早先不带旁车的 5 次启动里同样有 3 次这样退出，所以与旁车无关。两组使用的二进制不一定是同一次构建（期间为 Linux 空实现提交重新构建过），结论只针对「存在这种退出」，不是精确的失败率。存活的两次窗口标题为 AutoPub、1280×800，但没有核实内容是否渲染（未截图）。记为上游观察 O-07（[给上游的缺口与观察](upstream-gaps.md)）；WSLg 本身可能是原因，需要在真实 Linux 桌面上复现后再决定是否取号。
+
+### 12.1 P-01 在 Linux 上失败：测试脚本的判定缺陷
+
+修正前 P-01 在 Linux 上稳定失败（5 次全败）：`单栏正文不应有右栏行`。逐字核对单栏 PDF，唯一的「右栏行」在第 2 页，只有两个字符 `1`、`2`（x 306→528），是居中公式那一行的上下标。`tests/pdfgeom.py` 按行高中点聚类，上下标比主体高出一截，被聚成单独一行，起点在中线以右、跨度超过页宽 1/4，正好满足「右栏行」的条件。Linux 上只装了 Droid Sans Fallback 一种中文字体，公式落点与 Windows 不同，才暴露出来；版式本身是单栏。
+
+修正：`pdfgeom.py` 的栏内文本行要求至少 6 个字符（`lines[]` 同时输出 `chars`）。Windows 上回归 6 / 6，双栏 4 页 / 单栏 4 页、右栏行 14 / 0，与修正前一致。
+
+### 12.2 按 README 准备 Linux 环境时遇到的问题
+
+| 问题 | 处理 |
+| --- | --- |
+| AutoDown 新检出的源码没有 `packages/engine/dist/parser.js`，`host/doc-parse.mjs` 引用它，会话测试只过 1 / 6 | 在 `auto-down/autodown` 执行 `pnpm install --frozen-lockfile` 与 `pnpm --filter @autodown/engine build`。Windows 侧的检出早已有构建产物，所以之前没暴露。记为上游观察 O-08（同上文件） |
+| `prototypes/publishing/scripts/fetch-typst.mjs` 的发行版下载失败，回落到 `cargo install typst-cli`，随后打印「failed. Prepare manually」但退出码为 0 | 未用到：排版走 Python 的 typst 包，`toolinfo` 报告 typst 0.15.2。给 0.15.1 的 Linux 版手动解压到 `tools/typst-0.15.1/` 只为排除干扰，可以省略 |
+| 排版状态为 `warning` | 诊断是 `unknown font family: noto serif sc` / `noto sans sc`：模板指定的字体在 Linux 上没装。不影响测试断言，但版式与 Windows 不同；安装 Noto Serif SC / Noto Sans SC 后才能对照 |
+| `cargo test` 的工作区用例（E-01）在依赖没装齐时失败 | 装好 Python 包与 `auto` 后通过，不是代码问题 |
+| WSL 里 cargo 继承了 git 配置的 `http.proxy=http://localhost:10809/`（只在 Windows 侧可用），拉取 crate 失败 | 构建前设 `CARGO_HTTP_PROXY=""` |

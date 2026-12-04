@@ -1,0 +1,32 @@
+# P-01 修正前重复 4 次（稳定失败）
+== run 1
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (9801.56727ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (9801.56727ms)
+  AssertionError [ERR_ASSERTION]: 单栏正文不应有右栏行
+== run 2
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (7990.844774ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (7990.844774ms)
+  AssertionError [ERR_ASSERTION]: 单栏正文不应有右栏行
+== run 3
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (5501.184142ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (5501.184142ms)
+  AssertionError [ERR_ASSERTION]: 单栏正文不应有右栏行
+== run 4
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (7494.37786ms)
+ℹ pass 0
+ℹ fail 1
+✖ failing tests:
+✖ P-01 同一稿件以 2 栏及 1 栏分别排版：栏结构不同、源稿字节一致、文本保留 (7494.37786ms)
+  AssertionError [ERR_ASSERTION]: 单栏正文不应有右栏行
+== fonts
+52
+Droid Sans Fallback

@@ -145,6 +145,8 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 2026-12-04 T-06 完成，work 阶段收口。stage 为 work，outcome 为 partial（AC-01 的选区部分待 G-04，AC-05 的人工项沿用），`execution_done`。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`，基线 `main` 的 `e429617`。依赖版本：auto-ui `ec2dcf32`、auto-lang `cc2df856`、auto-down `680255b`、auto-man `dc6edc4`。最终版本上 V-01～V-05、004 主流程两档 DPI、恢复草稿全部通过，`cargo test --release` 与 `node --test` 通过；记录见 [005 结果](evidence/005-results.md) §11。规范增量 SD-01、SD-02 写入 [`docs/specs/native-paper-workspace.md`](../specs/native-paper-workspace.md)。待评审持有的门槛：复审规范增量与截图；弹窗初始焦点与 Tab 顺序、125% / 150% DPI、真实输入法仍未验证。
 
+2026-12-04 补 Linux（WSL2 Ubuntu 22.04 / WSLg）验证，不属于本计划任务。构建、`cargo test --release` 与 `node --test` 通过；应用启动多数在 2～3 秒自行退出（上游观察 O-07，未在真实 Linux 桌面复现）。顺带修正测试脚本 `tests/pdfgeom.py` 的栏行判定（公式上下标被算成右栏行，见 [005 结果](evidence/005-results.md) §12），README 补上 AutoDown 引擎需先构建、Linux 准备步骤。上游观察新增 O-07、O-08，待取号。
+
 ## 10. 待澄清事项
 
 执行初步核对安排在 T-01，重点是现有实现的可重现基线、可用 AutoUI 弹窗能力，以及出版会话对引用、字体和图片分别能证明的结果。核对结果记入该计划证据。
