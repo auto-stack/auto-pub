@@ -1,0 +1,593 @@
+{
+ "note": "T-01 旁车信号核对：paper.ad 依次提交四版；字体清单只留条数与首项",
+ "source": {
+  "bytes": 6362,
+  "lines": 116
+ },
+ "open": {
+  "template": "academic",
+  "params": {},
+  "outlineHeadings": [
+   {
+    "id": "sec-intro",
+    "level": 1,
+    "line": 8
+   },
+   {
+    "id": "sec-related",
+    "level": 1,
+    "line": 14
+   },
+   {
+    "id": "sec-method",
+    "level": 1,
+    "line": 24
+   },
+   {
+    "id": "sec-time",
+    "level": 2,
+    "line": 26
+   },
+   {
+    "id": "sec-calib",
+    "level": 2,
+    "line": 30
+   },
+   {
+    "id": "sec-pipeline",
+    "level": 2,
+    "line": 52
+   },
+   {
+    "id": "sec-exp",
+    "level": 1,
+    "line": 72
+   },
+   {
+    "id": "sec-conclusion",
+    "level": 1,
+    "line": 78
+   },
+   {
+    "id": "sec-slides",
+    "level": 1,
+    "line": 90
+   }
+  ]
+ },
+ "clean": {
+  "status": "success",
+  "revision": 2,
+  "diagnostics": [],
+  "displayRevision": 2,
+  "pages": 4,
+  "origins": 47,
+  "originFirst": {
+   "key": "0",
+   "node": "sec-intro",
+   "occurrence": "sec-intro",
+   "origin": {
+    "kind": "source",
+    "file": "D:\\autostack\\auto-down\\autodown\\prototypes\\publishing\\samples\\paper.ad",
+    "precision": "block",
+    "line": 9,
+    "start": {
+     "utf16": 208,
+     "utf8": 490
+    },
+    "end": {
+     "utf16": 236,
+     "utf8": 522
+    }
+   },
+   "typst": {
+    "start": {
+     "utf8": 3541,
+     "line": 48
+    },
+    "end": {
+     "utf8": 3632,
+     "line": 49
+    }
+   },
+   "page": 2,
+   "x": 62.36,
+   "y": 62.36
+  },
+  "manifest": {
+   "sourceHash": "c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc",
+   "templateHash": "32d4b7e1183cfda6bdffc43ab0411353ac8e98f6e33d923fcf43e9b703f6dc5d",
+   "autoEngine": "legacy",
+   "autoVersion": "auto 0.1.0+plan-890-verified-r7-t19-116-gc879b3e",
+   "template": "academic",
+   "params": {},
+   "styles": "a512287d70597792149462b40686f350fcc9ae18e9c7855c966d7f1f86ebf49a",
+   "images": [
+    {
+     "name": "assets/fusion.svg",
+     "sha256": "e774e24d4d59775d01153251cae488b2274e460461a76e65c1e9e463c31461a4",
+     "bytes": 1033
+    }
+   ],
+   "fonts": {
+    "count": 192,
+    "first": {
+     "path": "C:\\WINDOWS\\Fonts\\Candara.ttf",
+     "bytes": 242012,
+     "mtime": 1711956129153.476
+    }
+   },
+   "requestedFonts": [
+    "Noto Serif SC",
+    "Noto Sans SC"
+   ],
+   "fontsUsed": [
+    "NewCMMath-Book",
+    "Noto Serif SC"
+   ],
+   "config": {
+    "schema": "publication-ir-v2",
+    "template": "academic",
+    "view": "article",
+    "font_size": "10pt",
+    "columns": 2,
+    "paper": "a4",
+    "margin": {
+     "top": "2.2cm",
+     "bottom": "2.2cm",
+     "left": "2.2cm",
+     "right": "2.2cm"
+    },
+    "heading_numbering": "1.1",
+    "chapter_pagebreak": 0,
+    "title_size": "20pt",
+    "abstract_style": "boxed",
+    "font_family": [
+     "Noto Serif SC",
+     "Noto Sans SC"
+    ],
+    "header_text": "",
+    "h1_span_columns": false,
+    "footnotes": 1,
+    "bib_entries": 3
+   },
+   "tool": {
+    "typst": "0.15.2",
+    "pdfium": "5.15.2"
+   }
+  },
+  "timings": {
+   "parse": {
+    "ms": 2.2,
+    "hit": false
+   },
+   "inputs": {
+    "ms": 95.24
+   },
+   "auto": {
+    "ms": 2299.26,
+    "hit": false
+   },
+   "resources": {
+    "ms": 8.87
+   },
+   "emit": {
+    "ms": 2.87,
+    "hit": false
+   },
+   "layout": {
+    "ms": 260.98,
+    "hit": false,
+    "fonts": 56.06,
+    "compile": 48.41,
+    "query": 0.47,
+    "inspect": 17.27
+   },
+   "total": 2670.91
+  }
+ },
+ "dangling": {
+  "status": "error",
+  "revision": 3,
+  "diagnostics": [
+   {
+    "code": "E_REF_DANGLING",
+    "message": "ref from block-2#3 targets unknown node: sec-nope-zz",
+    "details": {
+     "from": "auto templates/main.at"
+    }
+   }
+  ],
+  "displayRevision": 2,
+  "pages": 4,
+  "origins": 47,
+  "originFirst": {
+   "key": "0",
+   "node": "sec-intro",
+   "occurrence": "sec-intro",
+   "origin": {
+    "kind": "source",
+    "file": "D:\\autostack\\auto-down\\autodown\\prototypes\\publishing\\samples\\paper.ad",
+    "precision": "block",
+    "line": 9,
+    "start": {
+     "utf16": 208,
+     "utf8": 490
+    },
+    "end": {
+     "utf16": 236,
+     "utf8": 522
+    }
+   },
+   "typst": {
+    "start": {
+     "utf8": 3541,
+     "line": 48
+    },
+    "end": {
+     "utf8": 3632,
+     "line": 49
+    }
+   },
+   "page": 2,
+   "x": 62.36,
+   "y": 62.36
+  },
+  "manifest": {
+   "sourceHash": "c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc",
+   "templateHash": "32d4b7e1183cfda6bdffc43ab0411353ac8e98f6e33d923fcf43e9b703f6dc5d",
+   "autoEngine": "legacy",
+   "autoVersion": "auto 0.1.0+plan-890-verified-r7-t19-116-gc879b3e",
+   "template": "academic",
+   "params": {},
+   "styles": "a512287d70597792149462b40686f350fcc9ae18e9c7855c966d7f1f86ebf49a",
+   "images": [
+    {
+     "name": "assets/fusion.svg",
+     "sha256": "e774e24d4d59775d01153251cae488b2274e460461a76e65c1e9e463c31461a4",
+     "bytes": 1033
+    }
+   ],
+   "fonts": {
+    "count": 192,
+    "first": {
+     "path": "C:\\WINDOWS\\Fonts\\Candara.ttf",
+     "bytes": 242012,
+     "mtime": 1711956129153.476
+    }
+   },
+   "requestedFonts": [
+    "Noto Serif SC",
+    "Noto Sans SC"
+   ],
+   "fontsUsed": [
+    "NewCMMath-Book",
+    "Noto Serif SC"
+   ],
+   "config": {
+    "schema": "publication-ir-v2",
+    "template": "academic",
+    "view": "article",
+    "font_size": "10pt",
+    "columns": 2,
+    "paper": "a4",
+    "margin": {
+     "top": "2.2cm",
+     "bottom": "2.2cm",
+     "left": "2.2cm",
+     "right": "2.2cm"
+    },
+    "heading_numbering": "1.1",
+    "chapter_pagebreak": 0,
+    "title_size": "20pt",
+    "abstract_style": "boxed",
+    "font_family": [
+     "Noto Serif SC",
+     "Noto Sans SC"
+    ],
+    "header_text": "",
+    "h1_span_columns": false,
+    "footnotes": 1,
+    "bib_entries": 3
+   },
+   "tool": {
+    "typst": "0.15.2",
+    "pdfium": "5.15.2"
+   }
+  },
+  "timings": {
+   "parse": {
+    "ms": 2.2,
+    "hit": false
+   },
+   "inputs": {
+    "ms": 95.24
+   },
+   "auto": {
+    "ms": 2299.26,
+    "hit": false
+   },
+   "resources": {
+    "ms": 8.87
+   },
+   "emit": {
+    "ms": 2.87,
+    "hit": false
+   },
+   "layout": {
+    "ms": 260.98,
+    "hit": false,
+    "fonts": 56.06,
+    "compile": 48.41,
+    "query": 0.47,
+    "inspect": 17.27
+   },
+   "total": 2670.91
+  }
+ },
+ "warning": {
+  "status": "warning",
+  "revision": 4,
+  "diagnostics": [
+   {
+    "code": "W_FRONTMATTER_UNKNOWN_KEY",
+    "key": "zz_unknown_key",
+    "detail": "preserved in document metadata"
+   }
+  ],
+  "displayRevision": 4,
+  "pages": 4,
+  "origins": 47,
+  "originFirst": {
+   "key": "0",
+   "node": "sec-intro",
+   "occurrence": "sec-intro",
+   "origin": {
+    "kind": "source",
+    "file": "D:\\autostack\\auto-down\\autodown\\prototypes\\publishing\\samples\\paper.ad",
+    "precision": "block",
+    "line": 10,
+    "start": {
+     "utf16": 226,
+     "utf8": 508
+    },
+    "end": {
+     "utf16": 254,
+     "utf8": 540
+    }
+   },
+   "typst": {
+    "start": {
+     "utf8": 3541,
+     "line": 48
+    },
+    "end": {
+     "utf8": 3632,
+     "line": 49
+    }
+   },
+   "page": 2,
+   "x": 62.36,
+   "y": 62.36
+  },
+  "manifest": {
+   "sourceHash": "1e0b8fb77324547d6be1bc302a059c6384c6c661feaf8e96a0f256339c6977bd",
+   "templateHash": "32d4b7e1183cfda6bdffc43ab0411353ac8e98f6e33d923fcf43e9b703f6dc5d",
+   "autoEngine": "legacy",
+   "autoVersion": "auto 0.1.0+plan-890-verified-r7-t19-116-gc879b3e",
+   "template": "academic",
+   "params": {},
+   "styles": "a512287d70597792149462b40686f350fcc9ae18e9c7855c966d7f1f86ebf49a",
+   "images": [
+    {
+     "name": "assets/fusion.svg",
+     "sha256": "e774e24d4d59775d01153251cae488b2274e460461a76e65c1e9e463c31461a4",
+     "bytes": 1033
+    }
+   ],
+   "fonts": {
+    "count": 192,
+    "first": {
+     "path": "C:\\WINDOWS\\Fonts\\Candara.ttf",
+     "bytes": 242012,
+     "mtime": 1711956129153.476
+    }
+   },
+   "requestedFonts": [
+    "Noto Serif SC",
+    "Noto Sans SC"
+   ],
+   "fontsUsed": [
+    "NewCMMath-Book",
+    "Noto Serif SC"
+   ],
+   "config": {
+    "schema": "publication-ir-v2",
+    "template": "academic",
+    "view": "article",
+    "font_size": "10pt",
+    "columns": 2,
+    "paper": "a4",
+    "margin": {
+     "top": "2.2cm",
+     "bottom": "2.2cm",
+     "left": "2.2cm",
+     "right": "2.2cm"
+    },
+    "heading_numbering": "1.1",
+    "chapter_pagebreak": 0,
+    "title_size": "20pt",
+    "abstract_style": "boxed",
+    "font_family": [
+     "Noto Serif SC",
+     "Noto Sans SC"
+    ],
+    "header_text": "",
+    "h1_span_columns": false,
+    "footnotes": 1,
+    "bib_entries": 3
+   },
+   "tool": {
+    "typst": "0.15.2",
+    "pdfium": "5.15.2"
+   }
+  },
+  "timings": {
+   "parse": {
+    "ms": 2.4,
+    "hit": false
+   },
+   "inputs": {
+    "ms": 4.13
+   },
+   "auto": {
+    "ms": 0.01,
+    "hit": true
+   },
+   "resources": {
+    "ms": 15.88
+   },
+   "emit": {
+    "ms": 0.69,
+    "hit": true
+   },
+   "layout": {
+    "ms": 0.02,
+    "hit": true
+   },
+   "total": 24.5
+  }
+ },
+ "missingImage": {
+  "status": "error",
+  "revision": 5,
+  "diagnostics": [
+   {
+    "code": "E_RESOURCE_MISSING",
+    "message": "Image not found: assets/zz-not-there.svg"
+   }
+  ],
+  "displayRevision": 4,
+  "pages": 4,
+  "origins": 47,
+  "originFirst": {
+   "key": "0",
+   "node": "sec-intro",
+   "occurrence": "sec-intro",
+   "origin": {
+    "kind": "source",
+    "file": "D:\\autostack\\auto-down\\autodown\\prototypes\\publishing\\samples\\paper.ad",
+    "precision": "block",
+    "line": 10,
+    "start": {
+     "utf16": 226,
+     "utf8": 508
+    },
+    "end": {
+     "utf16": 254,
+     "utf8": 540
+    }
+   },
+   "typst": {
+    "start": {
+     "utf8": 3541,
+     "line": 48
+    },
+    "end": {
+     "utf8": 3632,
+     "line": 49
+    }
+   },
+   "page": 2,
+   "x": 62.36,
+   "y": 62.36
+  },
+  "manifest": {
+   "sourceHash": "1e0b8fb77324547d6be1bc302a059c6384c6c661feaf8e96a0f256339c6977bd",
+   "templateHash": "32d4b7e1183cfda6bdffc43ab0411353ac8e98f6e33d923fcf43e9b703f6dc5d",
+   "autoEngine": "legacy",
+   "autoVersion": "auto 0.1.0+plan-890-verified-r7-t19-116-gc879b3e",
+   "template": "academic",
+   "params": {},
+   "styles": "a512287d70597792149462b40686f350fcc9ae18e9c7855c966d7f1f86ebf49a",
+   "images": [
+    {
+     "name": "assets/fusion.svg",
+     "sha256": "e774e24d4d59775d01153251cae488b2274e460461a76e65c1e9e463c31461a4",
+     "bytes": 1033
+    }
+   ],
+   "fonts": {
+    "count": 192,
+    "first": {
+     "path": "C:\\WINDOWS\\Fonts\\Candara.ttf",
+     "bytes": 242012,
+     "mtime": 1711956129153.476
+    }
+   },
+   "requestedFonts": [
+    "Noto Serif SC",
+    "Noto Sans SC"
+   ],
+   "fontsUsed": [
+    "NewCMMath-Book",
+    "Noto Serif SC"
+   ],
+   "config": {
+    "schema": "publication-ir-v2",
+    "template": "academic",
+    "view": "article",
+    "font_size": "10pt",
+    "columns": 2,
+    "paper": "a4",
+    "margin": {
+     "top": "2.2cm",
+     "bottom": "2.2cm",
+     "left": "2.2cm",
+     "right": "2.2cm"
+    },
+    "heading_numbering": "1.1",
+    "chapter_pagebreak": 0,
+    "title_size": "20pt",
+    "abstract_style": "boxed",
+    "font_family": [
+     "Noto Serif SC",
+     "Noto Sans SC"
+    ],
+    "header_text": "",
+    "h1_span_columns": false,
+    "footnotes": 1,
+    "bib_entries": 3
+   },
+   "tool": {
+    "typst": "0.15.2",
+    "pdfium": "5.15.2"
+   }
+  },
+  "timings": {
+   "parse": {
+    "ms": 2.4,
+    "hit": false
+   },
+   "inputs": {
+    "ms": 4.13
+   },
+   "auto": {
+    "ms": 0.01,
+    "hit": true
+   },
+   "resources": {
+    "ms": 15.88
+   },
+   "emit": {
+    "ms": 0.69,
+    "hit": true
+   },
+   "layout": {
+    "ms": 0.02,
+    "hit": true
+   },
+   "total": 24.5
+  }
+ }
+}

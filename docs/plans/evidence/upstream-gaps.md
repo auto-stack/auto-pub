@@ -12,6 +12,8 @@
 | G-02 | auto-ui | 阻断「中文输入 + 撤销」 | 输入法提交（`ImeCommit`）的文本不在撤销历史里：提交后按 Ctrl+Z 无效。 | `cargo test --release --test editor_ime`：`ime_commit_is_not_undoable_current_behaviour` 通过、`ime_commit_should_be_undoable`（忽略用例）失败。 | `ui/code_editor/core/mod.rs:1617` 的 `ImeCommit` 臂：`insert_string` 直接写缓冲，未形成可撤销事务。 |
 | G-03 | auto-man / auto-down | 长文档不可实时预览 | Auto 模板求值耗时随篇幅超线性增长：4 页样稿 `timings.auto` 约 2.0 s，34 页样稿约 64.5 s（Typst 排版只需 0.7 s），每次修改都要等一分钟以上。 | `node tests/perf.mjs out.json`；记录见 [`003/perf.json`](003/perf.json) 的 `runs.long-30page.timingsFirst.auto.ms`。样稿由 `tests/harness.mjs` 的 `longSample()` 生成（`paper.ad` 正文重复 25 份，锚点加序号）。 | 分析 `templates/main.at` 求值的热点（是否对正文重复遍历），或对未变章节做增量求值。 |
 
+| G-04 | auto-ui | 阻断「选区 ↔ 页面块」双向高亮 | 组件入口的 `code_editor` 读不到选区两端（`code_editor_cursor` 只给光标和选中字节数），不能设置选区，也没有任意范围的高亮接口。 | `code_editor::code_editor_cursor(key)` 对任意选区只返回 `(行, 列, 字节数)`；`code_editor/core/mod.rs` 没有公开的选区方法。AutoPub 目前按光标所在块标记页面，用 `.search()` 着色范围首行。 | `ui/code_editor/core/mod.rs` 增加选区读写（如 `code_editor_selection` / `code_editor_set_selection`）和范围高亮；`AutodownEditor` 的 `doc_selection` 可作参考。005 T-01 发现。 |
+
 ## 跟踪决定
 
 2026-12-04 决定按下列归属走上游流程。三个条目当前均待取号。取号前在目标仓核查现有条目和当前版本，已有条目则关联原号。
@@ -20,6 +22,7 @@
 | --- | --- | --- |
 | G-02 输入法提交后的撤销 | AutoUI | 最优先，直接阻断 AP-01 的中文写作。以真实中文输入、一次提交、一次撤销和重做收口。 |
 | G-01 原生程序化滚动 | AutoUI | 独立于 G-02 跟踪，原生定位复验优先。以 Rust 组件入口可设置视口偏移并读取实际位置收口；可与 005 并行，兼容路径由 005 实测。 |
+| G-04 编辑器选区读写与范围高亮 | AutoUI | 005 的双向联动依赖；修复后把「光标所在块」换成真实选区并补 V-05。 |
 | G-03 长文档模板求值 | AutoDown | 先取一条端到端性能诊断号，用已有 4 页和 34 页样稿把模板自身与 AutoVM 运行时开销归因；证据指向运行时后再在 AutoMan 取修复号并关联。性能取证由 003、004 跟踪。 |
 
 ## 观察
@@ -31,6 +34,8 @@
 | O-03 | auto-down | 同一稿件跨会话重新排版，PDF **字节**散列不同（页数与文本一致），应是每次编译写入新的时间戳；同一会话内复用排版时散列一致。 | `tests/session.test.mjs` 的 P-04 末尾断言。 | 需要可复现构建时固定 Typst 的 `creationTimestamp`。 |
 | O-04 | auto-down | `E_RESOURCE_MISSING` 只有相对名（`Image not found: assets/x.svg`），不带解析后的绝对路径；`E_TYPST_COMPILE` 的路径指向会话临时目录而不是作者源目录。出版层诊断都不带源位置，只有消息里的块出现号与名字。 | `tests/session.test.mjs` 的 P-05（`missing` / `corrupt` 两步）；`probe`：`E_REF_DANGLING` 的 `details` 只有 `{"from":"auto templates/main.at"}`。 | 诊断的 `details` 带上 `resolvedPath` 与源范围；AutoPub 目前靠在源稿里查找消息中的名字来定位。 |
 | O-05 | auto-down | AutoDown `origins[].origin.line` 是 1 起的行号，而 `start`/`end` 是精确的 0 起偏移；两者语义不一致，容易误用。 | `node probe`：`outline` 的 `range.line` 比按 `start.utf16` 算出的行号大 1。 | 本仓库旁车已改为按 `start` 计算 0 起行号。 |
+
+| O-06 | auto-down | `origins[]` 只有块起点的页内坐标（`x`、`y`、`page`），没有范围尺寸，页面上无法给块着色。 | `state.display.origins[0]`。 | 锚点带块终点或页内矩形。005 T-01 发现。 |
 
 ## 需要人工完成的验证
 
