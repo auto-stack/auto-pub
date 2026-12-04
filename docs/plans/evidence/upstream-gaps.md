@@ -1,0 +1,41 @@
+# 给上游的缺口与观察（取号用）
+
+汇总 001～004 执行中发现的、需要在上游仓库处理的问题。每条都附本仓库里的复现方式；本仓库没有改动任何上游文件。
+
+共同环境：Windows 10.0.26200 x64 · auto-ui `6540e53c` · auto-lang `042fb226` · auto-down `680255b3` · auto-man `dc6edc48`（auto `0.1.0+plan-890-verified-r7-t19-116-gc879b3e`）· iced 0.14 / winit 0.30.13 · typst 0.15.2 · Node v25.2.1。
+
+## 缺口
+
+| 编号 | 仓库 | 级别 | 现象 | 复现 | 建议修复位置 |
+| --- | --- | --- | --- | --- | --- |
+| G-01 | auto-ui | 阻断程序化滚动 | Rust 组件入口（`HostBackend::Iced.run`）没有程序化滚动通道。`View::scrollable().offset()` 的待处理队列只在桌面宿主会话路径排空（`ui/iced/renderer/host.rs:4733`）；`ScrollControllerBinding` 的意图队列同样不在该路径消费（`host.rs:4795`）。 | 组件里对 scrollable 设 `.offset((0.0, y))`，窗口内视口不动。AutoPub 目前用「向自身窗口投递 `WM_MOUSEWHEEL` + `on_scroll` 读回」绕行（`crates/auto-pub/src/app.rs` 的 `drive_scroll`）。 | `ui/iced/renderer/devtools.rs` 的 `TickWrap::update` 末尾排空 `drain_pending_scroll_offsets()` 并以 `iced::Task` 发出 `scroll_to`，与 `renderer/host.rs:4733` 同形。 |
+| G-02 | auto-ui | 阻断「中文输入 + 撤销」 | 输入法提交（`ImeCommit`）的文本不在撤销历史里：提交后按 Ctrl+Z 无效。 | `cargo test --release --test editor_ime`：`ime_commit_is_not_undoable_current_behaviour` 通过、`ime_commit_should_be_undoable`（忽略用例）失败。 | `ui/code_editor/core/mod.rs:1617` 的 `ImeCommit` 臂：`insert_string` 直接写缓冲，未形成可撤销事务。 |
+| G-03 | auto-man / auto-down | 长文档不可实时预览 | Auto 模板求值耗时随篇幅超线性增长：4 页样稿 `timings.auto` 约 2.0 s，34 页样稿约 64.5 s（Typst 排版只需 0.7 s），每次修改都要等一分钟以上。 | `node tests/perf.mjs out.json`；记录见 [`003/perf.json`](003/perf.json) 的 `runs.long-30page.timingsFirst.auto.ms`。样稿由 `tests/harness.mjs` 的 `longSample()` 生成（`paper.ad` 正文重复 25 份，锚点加序号）。 | 分析 `templates/main.at` 求值的热点（是否对正文重复遍历），或对未变章节做增量求值。 |
+
+## 跟踪决定
+
+2026-12-04 决定按下列归属走上游流程。三个条目当前均待取号。取号前在目标仓核查现有条目和当前版本，已有条目则关联原号。
+
+| 缺口 | 首个跟踪仓库 | 优先级和交付边界 |
+| --- | --- | --- |
+| G-02 输入法提交后的撤销 | AutoUI | 最优先，直接阻断 AP-01 的中文写作。以真实中文输入、一次提交、一次撤销和重做收口。 |
+| G-01 原生程序化滚动 | AutoUI | 独立于 G-02 跟踪，原生定位复验优先。以 Rust 组件入口可设置视口偏移并读取实际位置收口；可与 005 并行，兼容路径由 005 实测。 |
+| G-03 长文档模板求值 | AutoDown | 先取一条端到端性能诊断号，用已有 4 页和 34 页样稿把模板自身与 AutoVM 运行时开销归因；证据指向运行时后再在 AutoMan 取修复号并关联。性能取证由 003、004 跟踪。 |
+
+## 观察
+
+| 编号 | 仓库 | 现象 | 复现 | 备注 |
+| --- | --- | --- | --- | --- |
+| O-01 | auto-ui | 带 `text` 载荷的 `KeyPressed` 在合成期间不被抑制。Windows 输入法消费按键时不产生该事件，暂不影响。 | `tests/editor_ime.rs` 的 `preedit_keeps_text_and_commit_inserts_once` 注释。 | `KeyPressed` 臂加 `preedit.is_none()` 判断。 |
+| O-02 | auto-ui | 合成消息下点击编辑器不改变核心的聚焦标志（`is_focused()` 为假），显式 `set_focused(true)` 后键入正常。 | 001 的 `editor.keys`：`focusedByClick: false`。 | 待真实输入复验。 |
+| O-03 | auto-down | 同一稿件跨会话重新排版，PDF **字节**散列不同（页数与文本一致），应是每次编译写入新的时间戳；同一会话内复用排版时散列一致。 | `tests/session.test.mjs` 的 P-04 末尾断言。 | 需要可复现构建时固定 Typst 的 `creationTimestamp`。 |
+| O-04 | auto-down | `E_RESOURCE_MISSING` 只有相对名（`Image not found: assets/x.svg`），不带解析后的绝对路径；`E_TYPST_COMPILE` 的路径指向会话临时目录而不是作者源目录。出版层诊断都不带源位置，只有消息里的块出现号与名字。 | `tests/session.test.mjs` 的 P-05（`missing` / `corrupt` 两步）；`probe`：`E_REF_DANGLING` 的 `details` 只有 `{"from":"auto templates/main.at"}`。 | 诊断的 `details` 带上 `resolvedPath` 与源范围；AutoPub 目前靠在源稿里查找消息中的名字来定位。 |
+| O-05 | auto-down | AutoDown `origins[].origin.line` 是 1 起的行号，而 `start`/`end` 是精确的 0 起偏移；两者语义不一致，容易误用。 | `node probe`：`outline` 的 `range.line` 比按 `start.utf16` 算出的行号大 1。 | 本仓库旁车已改为按 `start` 计算 0 起行号。 |
+
+## 需要人工完成的验证
+
+| 项 | 为什么需要人 | 怎么做 |
+| --- | --- | --- |
+| 真实输入法写入、提交、撤销 | 脚本无法合成微软拼音等真实输入法 | 运行 `target/release/auto-pub.exe`，在编辑器里用输入法写中文，按 Ctrl+Z / Ctrl+Y；G-02 修复前撤销预期无效 |
+| 125% / 150% DPI | 需要改系统显示缩放 | 把 Windows 显示缩放设为 125% 或 150%，重跑 `auto-pub.exe --auto --out <abs>/run --stage main` 与 `auto-pub-probe.exe --auto --out <abs>/run` |
+| Linux 安装与启动 | 本会话只有 Windows 环境 | 在 Linux 上按根 `README.md` 准备依赖并运行；`wininput` 在非 Windows 下是空实现，取证脚本不适用 |

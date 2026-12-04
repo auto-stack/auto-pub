@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-001
-status: drafting
+status: in_progress
 feature_name: native-preview-probe
 author: [codex]
 created_at: 2026-12-04
 updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 4
 total_steps: 5
 depends_on: []
 affects: [auto-pub]
@@ -14,7 +14,14 @@ affects: [auto-pub]
 
 # [PLAN-001] AutoUI 原生预览与定位探针
 
-依据 [交付路线](../roadmap.md) 阶段 0、[设计](../design.md) §4–6、[UI-01 和 UI-03](../ui-references.md)。验证 AP-01、AP-03 中依赖原生宿主的能力。
+依据 [交付路线](../roadmap.md) 阶段 0 和 [设计](../design.md) §4–6，验证 AP-01、AP-03 中依赖原生宿主的能力。
+
+执行结果与缺口见 [结果矩阵](evidence/001-results.md)。
+
+## 界面设计图
+
+- [UI-01 写作工作台](assets/多传感器融合论文工作台.png) 的右栏对应 T-02、T-03。以页码、适合宽度、连续滚动、白纸页及绿色页边标记为参考，验证使用真实页图时的缩放和锚点命中。
+- [UI-03 排版诊断](assets/AutoPub%20双语论文排版诊断.png) 的旧版页提示说明回跳还需要识别正在显示的帧和修订。探针为整合提供帧身份与坐标证据，成品工作台由 [004](004-native-paper-preview-and-export.md) 整合，并在 [005](005-native-ui-design-alignment.md) 按图复验。
 
 ## 目标与交付
 
@@ -22,13 +29,13 @@ affects: [auto-pub]
 
 ## 工作项
 
-- [ ] T-01 核对 AutoUI/AGE 公开控件及会话依赖。记录 Windows、ACE、AutoUI、AutoDown、模板执行端、Typst 与字体的实际版本和启动方式。
-- [ ] T-02 在 AutoUI 原生窗口展示真实页图与分页状态，支持翻页、滚动及适合宽度/实际倍率切换。用同一页数据验证视口变化。
-- [ ] T-03 实测点击与键盘锚点回跳。优先验证图像事件，当前接口缺少局部坐标时验证覆盖在页图上的 AutoUI 锚点控件。两个路径均须携带绑定的页号、OccurrenceId 和帧/排版版本。
+- [x] T-01 核对 AutoUI/AGE 公开控件及会话依赖。记录 Windows、ACE、AutoUI、AutoDown、模板执行端、Typst 与字体的实际版本和启动方式。
+- [x] T-02 在 AutoUI 原生窗口展示真实页图与分页状态，支持翻页、滚动及适合宽度/实际倍率切换。用同一页数据验证视口变化。
+- [x] T-03 实测点击与键盘锚点回跳。优先验证图像事件，当前接口缺少局部坐标时验证覆盖在页图上的 AutoUI 锚点控件。两个路径均须携带绑定的页号、OccurrenceId 和帧/排版版本。
 - [ ] T-04 跑中文输入法合成/提交、原生打开与保存对话框、取消与关闭。用临时副本验证打开路径及保存路径可由宿主交给应用。
-- [ ] T-05 写可复现的运行步骤、结果矩阵及失败证据，为 004 选定能实际使用的原生路径。新旧原生宿主有差异时记录已验版本和复验条件。
+- [x] T-05 写可复现的运行步骤、结果矩阵及失败证据，为 004 选定能实际使用的原生路径。新旧原生宿主有差异时记录已验版本和复验条件。
 
-## 验收
+## 验收（执行状态见结果矩阵；N-02 的 125%/150% DPI 与 N-03 的真实输入法合成待补）
 
 | ID | 操作 | 通过条件 |
 | --- | --- | --- |

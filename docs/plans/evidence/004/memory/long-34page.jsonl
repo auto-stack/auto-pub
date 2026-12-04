@@ -1,0 +1,11 @@
+{"ts":1796347617779,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","probe/out/run-memlong","--stage","memory","--file","C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad"],"pid":26844}
+{"ts":1796347617788,"kind":"doc.opened","path":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad","resourceRoot":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP","chars":54073,"preset":"academic-2col"}
+{"ts":1796347618764,"kind":"session.opened","sourcePath":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad","sidecarPid":39836}
+{"ts":1796347618766,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796347618792,"kind":"doc.opened","path":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad","resourceRoot":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP","chars":54073,"preset":"academic-2col"}
+{"ts":1796347618830,"kind":"session.closed","released":true,"sidecarPid":39836}
+{"ts":1796347618830,"kind":"session.opened","sourcePath":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad","sidecarPid":39836}
+{"ts":1796347618869,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":201}
+{"ts":1796347692209,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":34,"pdfHash":"ff7c04c037a2217d826cb627283a980dee9e69ee02588a9183aca423ad259daa","diagnostics":[],"timingsMs":null}
+{"ts":1796347702030,"kind":"memory.peak","file":"C:\\Users\\zhaop\\AppData\\Local\\Temp\\autopub-long-6IW6PP\\long-paper.ad","opened":true,"pages":"第 2 版 · Success · 34 页","seconds":83,"appPeakKiB":318848,"appPlusSidecarPeakKiB":401736,"samples":7,"note":"working set sampled every 0.5s; app peak and tree peak may occur at different moments"}
+{"ts":1796347702030,"kind":"app.exit","dirty":false}

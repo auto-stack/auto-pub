@@ -1,0 +1,11 @@
+{"ts":1796347603630,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","probe/out/run-mem4","--stage","memory","--file","D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad"],"pid":65976}
+{"ts":1796347603639,"kind":"doc.opened","path":"D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad","resourceRoot":"D:/autostack/auto-pub/probe/out/run-004-rec/paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796347604737,"kind":"session.opened","sourcePath":"D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad","sidecarPid":24216}
+{"ts":1796347604738,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796347604763,"kind":"doc.opened","path":"D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad","resourceRoot":"D:/autostack/auto-pub/probe/out/run-004-rec/paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796347604801,"kind":"session.closed","released":true,"sidecarPid":24216}
+{"ts":1796347604801,"kind":"session.opened","sourcePath":"D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad","sidecarPid":24216}
+{"ts":1796347604840,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":9}
+{"ts":1796347608041,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":4,"pdfHash":"a317729d6c39dc01dda077c2e0806a7b3272badc16ce683297875a8a5716aae0","diagnostics":[],"timingsMs":null}
+{"ts":1796347616948,"kind":"memory.peak","file":"D:/autostack/auto-pub/probe/out/run-004-rec/paper/paper.ad","opened":true,"pages":"第 2 版 · Success · 4 页","seconds":12,"appPeakKiB":199880,"appPlusSidecarPeakKiB":253148,"samples":7,"note":"working set sampled every 0.5s; app peak and tree peak may occur at different moments"}
+{"ts":1796347616961,"kind":"app.exit","dirty":false}

@@ -8,3 +8,37 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 - [交付路线](docs/roadmap.md)
 - [实施计划](docs/plans/README.md)
 - [界面参考图索引](docs/ui-references.md)
+
+## 运行（阶段 1，Windows）
+
+AutoPub 是 Rust 原生窗口（auto-ui-runtime 的 iced 后端），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
+
+```powershell
+# 1) 排版环境（一次性）：typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0
+python -m venv .tools/venv
+.tools/venv/Scripts/python.exe -m pip install --only-binary=:all: -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt
+# 2) 模板执行端（AutoVM）：../auto-man/target/debug/auto.exe；不在该位置时设置 PLAN082_AUTO
+# 3) 构建与启动（取证一律用 release，debug 帧耗时过高）
+cargo build --release
+target/release/auto-pub.exe [路径\稿件.ad]
+# 4) 测试
+cargo test --release                          # 文档状态、锚点、会话模型、工作区 E-01～E-05、编辑器输入法契约
+node --test tests/session.test.mjs            # 出版会话契约 P-01～P-05
+node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性能观测
+```
+
+换 Python 或样稿位置时用环境变量：`AUTOPUB_PYTHON`、`AUTOPUB_AUTODOWN`、`AUTOPUB_SESSION_HOST_FILE`。缺依赖时应用的诊断面板会给出旁车错误，`node tests/drive.mjs` 可直接向旁车发请求排查。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| Ctrl+O / Ctrl+N | 打开 / 新建 |
+| Ctrl+S | 保存（未命名稿转入另存） |
+| Ctrl+B / Ctrl+G | 源稿光标处 → 页面；选中的页面块 → 源稿 |
+| Ctrl+J / Ctrl+K | 下一个 / 上一个页面块 |
+| Ctrl+D / Ctrl+L | 诊断面板 / 版式方案面板 |
+| Ctrl+F | 查找栏（正则高亮，「下一个」跳转） |
+| Ctrl+E | 导出 PDF |
+
+另存、版式方案文件（`<稿名>.autopub.json`，用「保存为默认方案」写入）与恢复草稿（`%LOCALAPPDATA%\AutoPub\recovery`）的规则见 [002 结果](docs/plans/evidence/002-results.md)。当前状态与未完成项见 [实施计划](docs/plans/README.md) 与各计划的结果文档。
+
+Linux：代码有非 Windows 的空实现，但未安装、未运行，无证据。

@@ -1,0 +1,10 @@
+{"ts":1796343014813,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","probe/out/run-004-rec","--stage","crash"],"pid":6288}
+{"ts":1796343015884,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796343015949,"kind":"doc.opened","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","resourceRoot":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796343016111,"kind":"session.opened","sourcePath":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","sidecarPid":39520}
+{"ts":1796343016360,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":9}
+{"ts":1796343019967,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":4,"pdfHash":"57397abbac9940ef8d1a6f266f5e06d4e0c4db0ca2b2468377fa0ddcb5bdb6ec","diagnostics":[],"timingsMs":null}
+{"ts":1796343022028,"kind":"script.text","chars":3039,"docRevision":1}
+{"ts":1796343022033,"kind":"draft.written","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","chars":3039,"updatedMs":1796343022029}
+{"ts":1796343022047,"kind":"crash.draft","written":true,"diskHash":"c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc","dirty":true,"recoveryRoot":"C:\\Users\\zhaop\\AppData\\Local\\AutoPub\\recovery"}
+{"ts":1796343022292,"kind":"app.exit","dirty":true}

@@ -1,0 +1,11 @@
+{"ts":1796343022664,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","probe/out/run-004-rec","--stage","discard","--file","D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad"],"pid":16584}
+{"ts":1796343022675,"kind":"doc.opened","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","resourceRoot":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796343022675,"kind":"recovery","text":"发现上次异常退出时未保存的修改（草稿时间戳 1796343022029）。磁盘上是已保存的版本；恢复后仍是未保存状态。","choices":["恢复未保存的修改","丢弃草稿"]}
+{"ts":1796343023780,"kind":"session.opened","sourcePath":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","sidecarPid":41740}
+{"ts":1796343023781,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796343023801,"kind":"recovery","choice":"丢弃草稿","index":1}
+{"ts":1796343023801,"kind":"draft.discarded","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","deleted":true}
+{"ts":1796343023801,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":9}
+{"ts":1796343024216,"kind":"ap01.recovery","restore":false,"before":{"pending":true,"diskHash":"c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc","editorMatchesDisk":true,"notice":{"kind":"recovery","text":"发现上次异常退出时未保存的修改（草稿时间戳 1796343022029）。磁盘上是已保存的版本；恢复后仍是未保存状态。","choices":["恢复未保存的修改","丢弃草稿"]}},"choiceIndex":1,"noticeClosed":true,"draftExisted":true,"diskUnchanged":true,"editorIsDraft":false,"draftFileAfter":false,"dirty":false,"pass":true}
+{"ts":1796343026267,"kind":"screenshot","file":"11-recovery-done.png","result":"Ok(\"rect=588,588,2586,1671 dpi=192 print=True visible=True iconic=False\")"}
+{"ts":1796343027657,"kind":"app.exit","dirty":false}

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "selected": "academic-1col",
+  "presets": [
+    {
+      "id": "academic-2col",
+      "name": "学术论文",
+      "template": "academic",
+      "template_version": "085",
+      "params": {}
+    },
+    {
+      "id": "academic-1col",
+      "name": "单栏报告",
+      "template": "academic",
+      "template_version": "085",
+      "params": {
+        "columns": "1"
+      }
+    }
+  ]
+}

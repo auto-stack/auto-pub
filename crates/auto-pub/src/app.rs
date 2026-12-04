@@ -1,0 +1,1291 @@
+//! PLAN-004 AutoPub 应用：把文件工作区（002）、出版会话（003）与原生预览（001）
+//! 接到同一个 AutoUI 原生窗口。`--auto --out <dir>` 时由脚本线程驱动同一窗口
+//! 并把证据写入 `<dir>/events.jsonl`。
+
+use auto_pub::anchors::{hit_anchor, origin_for_offset, page_top, Origin, SourceOrigin};
+use auto_pub::doc::{line_of_offset, offset_of_line, write_atomic, Conflict, DiskStamp, DocumentState, SaveResult};
+use auto_pub::evidence::Evidence;
+use auto_pub::outline::Outline;
+use auto_pub::presets::{Preset, PresetError, PresetsFile};
+use auto_pub::recover::{Draft, RecoveryStore, DRAFT_SCHEMA};
+use auto_pub::preview::{PreviewEvent, PreviewModel, Status};
+use auto_pub::wininput;
+use auto_ui_runtime::ui::code_editor;
+use auto_ui_runtime::ui::view::ScrollMetrics;
+use auto_ui_runtime::ui::{Component, View};
+#[path = "app_view.rs"]
+mod app_view;
+#[path = "app_script.rs"]
+mod app_script;
+
+use app_script as script;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const EDITOR_KEY: &str = "autopub-editor";
+const PAGE_GAP: f32 = 24.0;
+/// 左栏与编辑栏的逻辑宽度；页面视口从 `LEFT_W + EDITOR_W` 开始。
+const LEFT_W: f32 = 300.0;
+const EDITOR_W: f32 = 470.0;
+pub(crate) const EDIT_TAIL: &str = "\n\n补记：导出确认之前又改了。\n";
+const UNTITLED: &str = "---\ntitle: 未命名\nauthors: \nlang: zh\n---\n\n# 标题 ^sec-intro\n\n正文。\n";
+
+/// 一步滚轮投递后的观测。投递的消息可能延迟若干帧才生效：先等位移出现，
+/// 再等位移停稳，然后用实测位移校正每单位的像素数。
+#[derive(Clone, Copy, Debug)]
+struct ScrollStep {
+    units: f32,
+    origin: f32,
+    since: Instant,
+    last: Instant,
+    last_y: f32,
+    settling: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Msg {
+    Tick,
+    EditorChanged,
+    Zoom(f32),
+    FitWidth,
+    Actual,
+    PageMove(u32, f32, f32),
+    PageClick(u32),
+    Scrolled(ScrollMetrics),
+    OpenDialog,
+    New,
+    Save,
+    SaveAsDialog,
+    ExportStart,
+    ExportConfirm,
+    ExportClose,
+    Notice(usize),
+    Preset(String),
+    SavePresets,
+    LayoutToggle,
+    DiagToggle,
+    DiagPick(usize),
+    FindToggle,
+    Query(String),
+    FindNext,
+    OutlinePick(usize),
+    ToPage,
+    ToSource,
+    PrevAnchor,
+    NextAnchor,
+}
+
+/// 提示条上的可选操作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Save,
+    SaveAs,
+    Overwrite,
+    Reload,
+    RestoreDraft,
+    DiscardDraft,
+    NewUnsaved,
+    Cancel,
+}
+
+#[derive(Clone, Debug)]
+struct Notice {
+    kind: &'static str,
+    text: String,
+    choices: Vec<(&'static str, Action)>,
+}
+
+/// 导出对话框呈现的检查结果；确认写入前逐项重新核对。
+#[derive(Clone, Debug)]
+struct ExportCheck {
+    doc_revision: u64,
+    dirty: bool,
+    preset: String,
+    display_revision: u64,
+    pages: usize,
+    pdf_hash: String,
+    manifest_hash: String,
+    blocked: Option<String>,
+    warnings: Vec<String>,
+}
+
+/// 当前显示版本的 PDF 字节（按导出请求取回）。
+#[derive(Clone)]
+struct PdfDoc {
+    revision: u64,
+    bytes: Vec<u8>,
+    hash: String,
+}
+
+/// 脚本线程发给界面的命令。
+#[derive(Clone, Debug)]
+pub enum Cmd {
+    Open(PathBuf),
+    New,
+    SetText(String),
+    Save,
+    SaveAs,
+    ExportStart,
+    ExportConfirm,
+    ExportClose,
+    Preset(String),
+    SavePresets,
+    OutlinePick(usize),
+    Notice(usize),
+    PageClick(u32, f32, f32),
+    Zoom(f32),
+    SetCursor(usize, usize),
+    Reveal(u32, f32),
+    DiagPick(usize),
+    Diagnostics,
+    Find(String),
+    FindNext,
+    FocusEditor,
+    Exit,
+}
+
+/// 脚本线程读取的观测量。
+#[derive(Default)]
+pub struct Shared {
+    pub hwnd: Option<isize>,
+    pub dpi: u32,
+    pub client: (i32, i32),
+    pub sidecar_pid: u32,
+    pub pages_loaded: bool,
+    pub display_revision: Option<u64>,
+    pub page_tags: Vec<(u32, String)>,
+    pub pointer: Option<(u32, f32, f32)>,
+    pub events: Vec<Value>,
+    pub selected: Option<String>,
+    pub editor_text: String,
+    pub cursor: Option<(usize, usize, usize)>,
+    pub ticks: u64,
+    pub scroll_y: f32,
+    pub scroll_x: f32,
+    pub viewport: Option<(f32, f32, f32, f32)>,
+    pub moves: u32,
+    pub state: Value,
+}
+
+pub struct App {
+    doc: DocumentState,
+    presets: PresetsFile,
+    recovery: RecoveryStore,
+    pending_draft: Option<Draft>,
+    preview: PreviewModel,
+    outline: Option<Outline>,
+    pdf: Option<PdfDoc>,
+    export: Option<ExportCheck>,
+    notice: Option<Notice>,
+    pub(crate) zoom: f32,
+    fit_width: bool,
+    scroll_y: f32,
+    scroll_x_holder: f32,
+    scroll_target: Option<f32>,
+    scroll_step: Option<ScrollStep>,
+    scroll_failures: u32,
+    scroll_px_per_unit: f32,
+    viewport_w: f32,
+    pointer: Option<(u32, f32, f32)>,
+    selected: Option<usize>,
+    layout_open: bool,
+    diagnostics_open: bool,
+    find_open: bool,
+    query: String,
+    editor_text: String,
+    draft_dirty: bool,
+    draft_written: Option<Instant>,
+    jump_waiting: Option<u64>,
+    settled: Option<(u64, Status)>,
+    hwnd: Option<isize>,
+    dpi: u32,
+    evidence: Option<Arc<Evidence>>,
+    shared: Arc<Mutex<Shared>>,
+    commands: Arc<Mutex<Vec<Cmd>>>,
+}
+
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App").field("zoom", &self.zoom).finish()
+    }
+}
+
+pub(crate) fn btn(label: &str, msg: Msg) -> View<Msg> {
+    View::button_styled(label.to_string(), msg, "text-neutral-900")
+}
+
+pub(crate) fn text(value: impl Into<String>, style: &str) -> View<Msg> {
+    View::text_styled(value.into(), style)
+}
+
+fn params_of(preset: &Preset) -> Value {
+    json!(preset.params)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 诊断消息里点名的东西：`unknown node: X`、`Image not found: X`、
+/// `duplicated bibliography key: X` 等冒号后的最后一个词。
+fn diagnostic_token(message: &str) -> Option<String> {
+    let tail = message.rsplit([':', '：']).next()?.trim();
+    (!tail.is_empty() && !tail.contains(char::is_whitespace)).then(|| tail.to_string())
+}
+
+/// 消息里的块出现号，如 `ref from block-2#5 ...` 里的 `block-2#5`。
+fn block_occurrence(message: &str) -> Option<String> {
+    let start = message.find("block-")?;
+    let tail = &message[start..];
+    let end = tail.find(char::is_whitespace).unwrap_or(tail.len());
+    Some(tail[..end].to_string())
+}
+
+fn untitled_path() -> PathBuf {
+    let dir = std::env::temp_dir().join("autopub-untitled");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("untitled.ad")
+}
+
+/// UTF-16 偏移 →（0 起行号，行内字符数）。
+fn line_col(text: &str, utf16: usize) -> (usize, usize) {
+    let line = line_of_offset(text, utf16);
+    let start = offset_of_line(text, line);
+    let units: Vec<u16> = text.encode_utf16().skip(start).take(utf16.saturating_sub(start)).collect();
+    let prefix = String::from_utf16_lossy(&units);
+    (line, prefix.chars().count())
+}
+
+/// （0 起行号，行内字符数）→ UTF-16 偏移。
+fn utf16_of(text: &str, line: usize, col: usize) -> usize {
+    let line_text = text.split_inclusive('\n').nth(line).unwrap_or("");
+    offset_of_line(text, line) + line_text.chars().take(col).map(|c| c.len_utf16()).sum::<usize>()
+}
+
+/// 当前稿与快照在同一源范围内是否逐字一致。
+fn same_range(current: &str, snapshot: &str, range: &SourceOrigin) -> bool {
+    let (start, end) = (range.start.utf8 as usize, range.end.utf8 as usize);
+    match (current.get(start..end), snapshot.get(start..end)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+impl App {
+    fn record(&self, kind: &str, data: Value) {
+        if let Some(evidence) = &self.evidence {
+            evidence.log(kind, data.clone());
+        }
+        self.shared.lock().map(|mut s| s.events.push(json!({ "kind": kind, "data": data }))).ok();
+    }
+
+    fn notice(&mut self, kind: &'static str, message: impl Into<String>, choices: Vec<(&'static str, Action)>) {
+        let notice = Notice { kind, text: message.into(), choices };
+        self.record("notice", json!({ "kind": kind, "text": notice.text, "choices": notice.choices.iter().map(|c| c.0).collect::<Vec<_>>() }));
+        self.notice = Some(notice);
+    }
+
+    pub(crate) fn selected_preset(&self) -> Preset {
+        self.presets.selected().cloned().unwrap_or_else(|| self.presets.presets[0].clone())
+    }
+
+    pub(crate) fn save_status(&self) -> String {
+        match (&self.doc.path, self.doc.is_dirty()) {
+            (None, false) => "未保存 · 未命名".into(),
+            (None, true) => "未保存的修改 · 未命名".into(),
+            (Some(_), false) => "已保存".into(),
+            (Some(_), true) => "未保存的修改".into(),
+        }
+    }
+
+    pub(crate) fn layout_status(&self) -> String {
+        let model = &self.preview;
+        if model.status == Status::Idle && model.display.is_none() {
+            return "未排版".into();
+        }
+        let stale = if model.display_is_current() || model.display.is_none() {
+            String::new()
+        } else {
+            format!("（显示的是第 {} 版的旧页面）", model.display.as_ref().map_or(0, |d| d.revision))
+        };
+        format!("第 {} 版 · {:?} · {} 页{}", model.revision, model.status, model.display.as_ref().map_or(0, |d| d.pages.len()), stale)
+    }
+
+    fn push_editor_text(&mut self) {
+        self.editor_text = self.doc.text.clone();
+        code_editor::code_editor_set_text(EDITOR_KEY, &self.editor_text);
+    }
+
+    fn load_presets(&mut self, path: &Path) {
+        match PresetsFile::load(path) {
+            Ok(presets) => {
+                self.presets = presets;
+            }
+            Err(error) => {
+                let detail = match &error {
+                    PresetError::Corrupt { message, line, column, .. } => format!("第 {line} 行第 {column} 列：{message}"),
+                    PresetError::Incompatible { schema, .. } => format!("schema 版本 {schema} 高于本应用支持的版本"),
+                    PresetError::InvalidParams { id, message } => format!("方案 {id} 的参数不合法：{message}"),
+                    PresetError::Io(message) => message.clone(),
+                };
+                let raw = match &error {
+                    PresetError::Corrupt { raw, .. } | PresetError::Incompatible { raw, .. } => Some(raw.clone()),
+                    _ => None,
+                };
+                self.record("presets.error", json!({ "file": PresetsFile::path_for(path), "detail": detail, "raw": raw }));
+                self.presets = PresetsFile::defaults();
+                self.notice("presets", format!("版式方案文件无法读取，已改用内置默认方案；原文件保持不变。{detail}"), vec![("知道了", Action::Cancel)]);
+            }
+        }
+    }
+
+    fn load_document(&mut self, path: &Path) {
+        match DocumentState::open(path) {
+            Err(error) => self.notice("error", format!("无法打开 {}：{error}", path.display()), vec![("取消", Action::Cancel)]),
+            Ok(doc) => {
+                self.notice = None;
+                self.doc = doc;
+                self.push_editor_text();
+                self.load_presets(path);
+                self.open_preview(path.to_path_buf(), None);
+                self.selected = None;
+                self.export = None;
+                self.pdf = None;
+                self.draft_dirty = false;
+                self.pending_draft = None;
+                self.record("doc.opened", json!({ "path": path, "resourceRoot": self.doc.resource_root(), "chars": self.doc.text.chars().count(), "preset": self.presets.selected }));
+                if let Some(draft) = self.recovery.find(Some(path)) {
+                    if draft.text != self.doc.text {
+                        let updated = draft.updated_ms;
+                        self.pending_draft = Some(draft);
+                        self.notice(
+                            "recovery",
+                            format!("发现上次异常退出时未保存的修改（草稿时间戳 {updated}）。磁盘上是已保存的版本；恢复后仍是未保存状态。"),
+                            vec![("恢复未保存的修改", Action::RestoreDraft), ("丢弃草稿", Action::DiscardDraft)],
+                        );
+                    } else {
+                        let _ = self.recovery.discard(Some(path));
+                    }
+                }
+            }
+        }
+    }
+
+    fn open_preview(&mut self, path: PathBuf, source: Option<String>) {
+        let preset = self.selected_preset();
+        self.outline = None;
+        self.jump_waiting = None;
+        self.settled = None;
+        self.preview.open(path, source, None, &preset.template, params_of(&preset));
+        self.preview.edit(&self.doc.text);
+        self.preview.flush_edit();
+    }
+
+    fn new_document(&mut self) {
+        self.doc = DocumentState::new_untitled();
+        self.doc.set_text(UNTITLED);
+        self.push_editor_text();
+        self.presets = PresetsFile::defaults();
+        self.pending_draft = None;
+        self.notice = None;
+        self.export = None;
+        self.pdf = None;
+        self.selected = None;
+        self.draft_dirty = false;
+        self.open_preview(untitled_path(), None);
+        self.record("doc.new", json!({ "chars": self.editor_text.chars().count() }));
+    }
+
+    fn save(&mut self) {
+        match self.doc.save() {
+            SaveResult::Saved(path) => {
+                let _ = self.recovery.discard(Some(&path));
+                self.draft_dirty = false;
+                self.notice = None;
+                self.record("doc.saved", json!({ "path": path, "bytes": std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0), "docRevision": self.doc.revision }));
+            }
+            SaveResult::NeedsPath => self.save_as(),
+            SaveResult::Conflict(Conflict::Modified(stamp)) => {
+                let modified = stamp.mtime.map(|t| format!("{t:?}")).unwrap_or_else(|| "未知".into());
+                self.notice(
+                    "conflict",
+                    format!("磁盘上的文件在打开或上次保存之后被改写（修改时间 {modified}）。直接保存会覆盖磁盘上的版本；取消则两边都保留。"),
+                    vec![("另存…", Action::SaveAs), ("覆盖磁盘版本", Action::Overwrite), ("重新载入磁盘版本", Action::Reload), ("取消", Action::Cancel)],
+                );
+            }
+            SaveResult::Conflict(Conflict::Removed) => self.notice(
+                "conflict",
+                "磁盘上的文件已被移走或删除。可以另存到新位置；取消则编辑内容继续保留。",
+                vec![("另存…", Action::SaveAs), ("取消", Action::Cancel)],
+            ),
+            SaveResult::Failed(message) => {
+                self.notice("error", format!("保存失败：{message}。编辑内容仍在编辑器里。"), vec![("另存…", Action::SaveAs), ("取消", Action::Cancel)]);
+            }
+        }
+    }
+
+    fn save_as(&mut self) {
+        let name = self.doc.display_name();
+        let answer = auto_ui_runtime::ui::dialog::save(&name);
+        self.record("dialog", json!({ "kind": "save_as", "path": answer, "cancelled": answer.is_empty() }));
+        if answer.is_empty() {
+            return;
+        }
+        let path = PathBuf::from(&answer);
+        let from = self.doc.path.clone();
+        match self.doc.save_as(&path, true) {
+            SaveResult::Saved(path) => {
+                if let Some(old) = &from {
+                    let _ = self.recovery.discard(Some(old));
+                }
+                let _ = self.recovery.discard(Some(&path));
+                self.draft_dirty = false;
+                self.notice = None;
+                self.load_presets(&path);
+                self.open_preview(path.clone(), None);
+                self.record("doc.save_as", json!({ "from": from, "to": path, "resourceRoot": self.doc.resource_root(), "preset": self.presets.selected }));
+            }
+            SaveResult::Failed(message) => self.notice("error", format!("另存失败：{message}"), vec![("取消", Action::Cancel)]),
+            _ => {}
+        }
+    }
+
+    fn switch_preset(&mut self, id: &str) {
+        if !self.presets.select(id) {
+            return;
+        }
+        let preset = self.selected_preset();
+        self.export = None;
+        self.preview.set_preset(&preset.template, params_of(&preset), Some(&self.doc.text));
+        self.record("preset.switch", json!({ "id": id, "name": preset.name, "params": preset.params, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty() }));
+    }
+
+    fn save_presets(&mut self) {
+        let Some(path) = self.doc.path.clone() else {
+            self.notice("presets", "未命名的稿件没有方案文件；另存后再保存方案。", vec![("取消", Action::Cancel)]);
+            return;
+        };
+        match self.presets.save(&path) {
+            Ok(()) => {
+                self.notice = None;
+                self.record("presets.saved", json!({ "file": PresetsFile::path_for(&path), "selected": self.presets.selected }));
+            }
+            Err(error) => self.notice("presets", format!("方案保存失败：{error:?}"), vec![("取消", Action::Cancel)]),
+        }
+    }
+
+    fn set_selected(&mut self, index: usize) {
+        let Some(origin) = self.preview.origins().get(index).cloned() else { return };
+        self.selected = Some(index);
+        self.reveal(origin.page, origin.y);
+    }
+
+    fn reveal(&mut self, page: u32, y_pt: f32) {
+        let (_, h) = self.page_geometry(page);
+        let target = page_top(page, h, self.zoom, PAGE_GAP) + (y_pt * self.zoom - 160.0).max(0.0);
+        self.scroll_target = Some(target);
+        self.scroll_step = None;
+        self.scroll_failures = 0;
+        self.record("scroll.request", json!({ "page": page, "yPt": y_pt, "zoom": self.zoom, "target": target, "from": self.scroll_y }));
+    }
+
+    fn page_geometry(&self, number: u32) -> (f32, f32) {
+        self.preview.display.as_ref().and_then(|d| d.page(number)).map(|p| (p.width, p.height)).unwrap_or((595.28, 841.89))
+    }
+
+    fn move_selection(&mut self, step: i32) {
+        let total = self.preview.origins().len();
+        if total == 0 {
+            return;
+        }
+        let current = self.selected.map_or(if step > 0 { total - 1 } else { 0 }, |i| i);
+        let next = (current as i32 + step).rem_euclid(total as i32) as usize;
+        self.set_selected(next);
+        let origin = &self.preview.origins()[next];
+        self.record(
+            "select.keyboard",
+            json!({ "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "page": origin.page, "anchorPt": [origin.x, origin.y],
+                "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }),
+        );
+    }
+
+    /// 页面 → 源稿：先取显示版本对应的源稿快照，再核对当前稿同一范围是否未变。
+    fn jump_from_page(&mut self, index: usize, path: &str) {
+        let Some(origin) = self.preview.origins().get(index).cloned() else { return };
+        let Some(range) = origin.origin.clone() else { return };
+        let Some(display_revision) = self.preview.display.as_ref().map(|d| d.revision) else { return };
+        self.selected = Some(index);
+        let base = json!({ "path": path, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "page": origin.page, "sourceStart": range.start });
+        match self.preview.snapshot_text(display_revision) {
+            Some(snapshot) => self.finish_jump(&range, &snapshot, display_revision, base),
+            None => {
+                self.jump_waiting = Some(display_revision);
+                if !self.preview.request_snapshot(display_revision) {
+                    self.notice("error", "无法取得该页对应的源稿快照。", vec![("取消", Action::Cancel)]);
+                }
+            }
+        }
+    }
+
+    fn finish_jump(&mut self, range: &SourceOrigin, snapshot: &str, display_revision: u64, mut base: Value) {
+        let consistent = same_range(&self.doc.text, snapshot, range);
+        base["consistent"] = json!(consistent);
+        base["displayRevision"] = json!(display_revision);
+        base["docRevision"] = json!(self.doc.revision);
+        base["displayIsCurrent"] = json!(self.preview.display_is_current());
+        if consistent {
+            let (line, col) = line_col(&self.doc.text, range.start.utf16 as usize);
+            let line = line.min(self.doc.text.split_inclusive('\n').count().saturating_sub(1));
+            let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
+            code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+            base["line0"] = json!(line);
+            base["cursor"] = json!(code_editor::code_editor_cursor(EDITOR_KEY));
+            self.notice = None;
+        } else {
+            let snapshot_line = line_col(snapshot, (range.start.utf16 as usize).min(snapshot.encode_utf16().count())).0;
+            base["snapshotLine0"] = json!(snapshot_line);
+            self.notice(
+                "stale",
+                format!("这一页属于第 {display_revision} 版的旧页面，对应源稿第 {} 行；当前稿在这一块已经变化，未能定位。等当前版排版完成后请按新页面定位。", snapshot_line + 1),
+                vec![("知道了", Action::Cancel)],
+            );
+        }
+        self.record("jump.source", base);
+    }
+
+    /// 源稿 → 页面：光标所在块在当前显示版本上的位置。
+    fn jump_to_page(&mut self) {
+        let Some((line, col, _)) = code_editor::code_editor_cursor(EDITOR_KEY) else { return };
+        let offset = utf16_of(&self.doc.text, line, col);
+        let origins = self.preview.origins().to_vec();
+        let Some(index) = origin_for_offset(&origins, offset as u64) else { return };
+        self.set_selected(index);
+        let origin = &origins[index];
+        self.record(
+            "jump.page",
+            json!({ "cursor": [line, col], "utf16": offset, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "page": origin.page,
+                "anchorPt": [origin.x, origin.y], "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "displayIsCurrent": self.preview.display_is_current() }),
+        );
+    }
+
+    /// 大纲 → 源稿光标，并把页面滚到该标题。
+    fn outline_pick(&mut self, index: usize) {
+        let Some(outline) = self.outline.clone() else { return };
+        let Some(heading) = outline.headings.get(index).cloned() else { return };
+        let located = outline.locate(&heading, &self.doc.text);
+        let (line, col) = line_col(&self.doc.text, located.range.start);
+        let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
+        code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+        let origins = self.preview.origins().to_vec();
+        let page = origins.iter().position(|o| o.node == heading.id).map(|i| (i, origins[i].page, origins[i].y));
+        if let Some((i, page, y)) = page {
+            self.selected = Some(i);
+            self.reveal(page, y);
+        }
+        self.record(
+            "outline.jump",
+            json!({ "id": heading.id, "text": heading.text, "line0": line, "col": col, "cursor": code_editor::code_editor_cursor(EDITOR_KEY),
+                "page": page.map(|p| p.1), "outlineRevision": outline.revision, "docRevision": self.doc.revision }),
+        );
+    }
+
+    fn page_click(&mut self, page: u32, path: &str) {
+        let Some((_, x, y)) = self.pointer.filter(|(p, _, _)| *p == page) else { return };
+        let origins = self.preview.origins().to_vec();
+        let Some((index, dy)) = hit_anchor(&origins, page, x, y) else {
+            self.record("hit.miss", json!({ "path": path, "page": page, "pt": [x, y] }));
+            return;
+        };
+        let origin = &origins[index];
+        self.record(
+            "hit",
+            json!({ "path": path, "page": page, "pt": [x, y], "dy": dy, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "anchorPt": [origin.x, origin.y],
+                "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }),
+        );
+        self.jump_from_page(index, path);
+    }
+
+    /// 诊断 → 源稿：出版层的诊断不带源位置，只有消息里的线索。先在当前稿里找
+    /// 消息点名的东西（未知节点名、缺失的图片路径、重复的文献键），找不到再按
+    /// 消息里的块出现号去旧页面的来源映射里找。返回是否定位到了当前稿。
+    fn locate_diagnostic(&mut self, index: usize) {
+        let Some(diag) = self.preview.diagnostics.get(index).cloned() else { return };
+        let message = diag.message.clone();
+        let token = diagnostic_token(&message);
+        let mut found = None;
+        if let Some(token) = &token {
+            found = self.doc.text.match_indices(token).next().map(|(byte, _)| {
+                let utf16 = self.doc.text[..byte].encode_utf16().count();
+                line_col(&self.doc.text, utf16)
+            });
+        }
+        let by_block = found.is_none().then(|| {
+            let occurrence = block_occurrence(&message)?;
+            let origins = self.preview.origins().to_vec();
+            let position = origins.iter().position(|o| o.occurrence == occurrence || occurrence.ends_with(&o.occurrence))?;
+            let range = origins[position].origin.clone()?;
+            let revision = self.preview.display.as_ref().map(|d| d.revision)?;
+            let snapshot = self.preview.snapshot_text(revision)?;
+            (same_range(&self.doc.text, &snapshot, &range)).then(|| line_col(&self.doc.text, range.start.utf16 as usize))
+        }).flatten();
+        let (how, line) = match found.or(by_block) {
+            Some(line) => {
+                let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
+                code_editor::code_editor_set_cursor(EDITOR_KEY, line.0, line.1);
+                (if token.is_some() { "token" } else { "block" }, Some(line))
+            }
+            None => ("none", None),
+        };
+        self.record("diag.locate", json!({ "index": index, "code": diag.code, "message": message, "token": token, "how": how, "line0": line.map(|l| l.0),
+            "cursor": code_editor::code_editor_cursor(EDITOR_KEY), "located": line.is_some() }));
+    }
+
+    fn export_json(&self) -> Value {
+        match &self.export {
+            None => Value::Null,
+            Some(check) => json!({ "docRevision": check.doc_revision, "dirty": check.dirty, "preset": check.preset, "displayRevision": check.display_revision,
+                "blocked": check.blocked, "pdfHash": check.pdf_hash, "manifestHash": check.manifest_hash, "pages": check.pages, "warnings": check.warnings,
+                "pdfReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision) }),
+        }
+    }
+
+    fn export_start(&mut self) {
+        let Some(display) = self.preview.display.as_ref().map(|d| (d.revision, d.pages.len(), d.pdf_hash.clone(), d.manifest_hash.clone())) else {
+            self.export = None;
+            self.notice("export", "还没有成功排版的结果，暂不能导出。", vec![("取消", Action::Cancel)]);
+            return;
+        };
+        let (display_revision, pages, pdf_hash, manifest_hash) = display;
+        let blocked = (!self.preview.display_is_current())
+            .then(|| format!("当前稿没有成功排版（{:?}），显示的是第 {display_revision} 版的旧页面", self.preview.status));
+        let warnings = self.preview.diagnostics.iter().filter(|d| !d.is_error()).map(|d| d.text()).collect();
+        self.export = Some(ExportCheck {
+            doc_revision: self.doc.revision,
+            dirty: self.doc.is_dirty(),
+            preset: self.presets.selected.clone(),
+            display_revision,
+            pages,
+            pdf_hash,
+            manifest_hash,
+            blocked,
+            warnings,
+        });
+        if self.pdf.as_ref().map(|p| p.revision) != Some(display_revision) {
+            self.pdf = None;
+            self.preview.request_pdf();
+        }
+        self.notice = None;
+        self.record("export.opened", self.export_json());
+    }
+
+    /// 确认写入前重新核对稿件、方案、排版结果与 PDF 字节。
+    fn recheck(&self, check: &ExportCheck) -> Result<(), String> {
+        if self.doc.revision != check.doc_revision {
+            return Err("稿件在确认前被修改".into());
+        }
+        if self.presets.selected != check.preset {
+            return Err("版式方案已切换".into());
+        }
+        let Some(display) = &self.preview.display else { return Err("排版结果已失效".into()) };
+        if display.revision != check.display_revision || display.pdf_hash != check.pdf_hash || display.manifest_hash != check.manifest_hash {
+            return Err("排版结果已更新（正文、资源或版式发生变化）".into());
+        }
+        if !self.preview.display_is_current() {
+            return Err("当前稿没有成功排版".into());
+        }
+        let Some(pdf) = &self.pdf else { return Err("PDF 尚未取回".into()) };
+        if pdf.revision != check.display_revision || sha256_hex(&pdf.bytes) != check.pdf_hash {
+            return Err("PDF 字节与预览的散列不一致".into());
+        }
+        Ok(())
+    }
+
+    fn export_stop(&mut self, reason: String) {
+        self.export = None;
+        self.notice("export", format!("导出已停止：{reason}。请重新打开导出并确认。"), vec![("知道了", Action::Cancel)]);
+        self.record("export.stopped", json!({ "reason": reason }));
+    }
+
+    fn export_confirm(&mut self) {
+        let Some(check) = self.export.clone() else { return };
+        if let Err(reason) = self.recheck(&check) {
+            self.export_stop(reason);
+            return;
+        }
+        let stem = self.doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "未命名".into());
+        let answer = auto_ui_runtime::ui::dialog::save(&format!("{stem}.pdf"));
+        self.record("dialog", json!({ "kind": "export", "path": answer, "cancelled": answer.is_empty() }));
+        if answer.is_empty() {
+            self.export = None;
+            self.record("export.cancelled", json!({}));
+            return;
+        }
+        // 对话框打开期间稿件、方案或排版可能已经变化：写盘前再核对一次。
+        if let Err(reason) = self.recheck(&check) {
+            self.export_stop(reason);
+            return;
+        }
+        let Some(pdf) = self.pdf.clone() else {
+            self.export_stop("PDF 尚未取回".into());
+            return;
+        };
+        let target = PathBuf::from(&answer);
+        self.export = None;
+        match write_atomic(&target, &pdf.bytes).and_then(|_| DiskStamp::of(&target)) {
+            Ok(written) => {
+                let ok = written.hash == check.pdf_hash;
+                if ok {
+                    self.notice = None;
+                } else {
+                    self.notice("export", "导出文件已写入，但回读的散列与预览不一致。", vec![("知道了", Action::Cancel)]);
+                }
+                self.record("export.written", json!({ "path": target, "sha256": written.hash, "expected": check.pdf_hash, "bytes": written.len, "ok": ok, "pdfRevision": check.display_revision, "docRevision": check.doc_revision, "preset": check.preset }));
+            }
+            Err(error) => {
+                self.notice("export", format!("导出失败：{error}"), vec![("知道了", Action::Cancel)]);
+                self.record("export.failed", json!({ "path": target, "error": error.to_string() }));
+            }
+        }
+    }
+
+    fn choose(&mut self, index: usize) {
+        let Some(notice) = self.notice.take() else { return };
+        let Some((_, action)) = notice.choices.get(index).copied() else { return };
+        self.record("notice.choice", json!({ "kind": notice.kind, "choice": notice.choices.get(index).map(|c| c.0), "index": index }));
+        match action {
+            Action::Cancel => {}
+            Action::Save => self.save(),
+            Action::SaveAs => self.save_as(),
+            Action::Overwrite => match self.doc.force_save() {
+                SaveResult::Saved(path) => {
+                    let _ = self.recovery.discard(Some(&path));
+                    self.draft_dirty = false;
+                    self.notice = None;
+                    self.record("doc.overwrote", json!({ "path": path, "confirmed": true }));
+                }
+                SaveResult::Failed(message) => self.notice("error", format!("保存失败：{message}"), vec![("取消", Action::Cancel)]),
+                _ => {}
+            },
+            Action::Reload => {
+                let path = self.doc.path.clone();
+                if let Some(path) = path {
+                    self.load_document(&path);
+                    self.record("doc.reloaded", json!({ "path": path, "localEditsDiscarded": true }));
+                }
+            }
+            Action::RestoreDraft => {
+                if let Some(draft) = self.pending_draft.take() {
+                    self.doc.set_text(&draft.text);
+                    self.push_editor_text();
+                    self.preview.edit(&draft.text);
+                    self.draft_dirty = true;
+                    self.notice = None;
+                    self.record("draft.restored", json!({ "path": draft.path, "chars": draft.text.chars().count(), "dirty": self.doc.is_dirty() }));
+                }
+            }
+            Action::DiscardDraft => {
+                if let Some(draft) = self.pending_draft.take() {
+                    let discarded = self.recovery.discard(draft.path.as_deref()).unwrap_or(false);
+                    self.notice = None;
+                    self.record("draft.discarded", json!({ "path": draft.path, "deleted": discarded }));
+                }
+            }
+            Action::NewUnsaved => {
+                let old = self.doc.path.clone();
+                if let Some(old) = &old {
+                    let _ = self.recovery.discard(Some(old));
+                } else {
+                    let _ = self.recovery.discard(None);
+                }
+                self.new_document();
+            }
+        }
+    }
+
+    fn request_outline(&mut self) {
+        if self.outline.as_ref().map_or(true, |o| o.revision != self.doc.revision) {
+            let text = self.doc.text.clone();
+            let revision = self.doc.revision;
+            self.preview.request_outline(&text, revision);
+        }
+    }
+
+    fn handle_event(&mut self, event: PreviewEvent) {
+        match event {
+            PreviewEvent::Failed { op, error } => {
+                // 显示版本换代后，旧版本的页图/快照请求返回过期错误属于正常竞争。
+                if op == "snapshot" {
+                    self.jump_waiting = None;
+                }
+                if op == "page" && error.code == "E_PREVIEW_STALE" {
+                    return;
+                }
+                self.record("session.failed", json!({ "op": op, "code": error.code, "message": error.message, "details": error.details }));
+            }
+            PreviewEvent::Closed { released } => self.record("session.closed", json!({ "released": released, "sidecarPid": self.preview.client.as_ref().map(|c| c.pid) })),
+            PreviewEvent::Opened => {
+                self.record("session.opened", json!({ "sourcePath": self.preview.source_path, "sidecarPid": self.preview.client.as_ref().map(|c| c.pid) }));
+                self.request_outline();
+            }
+            PreviewEvent::Outline { doc_revision, result } => {
+                if doc_revision == self.doc.revision {
+                    match Outline::parse(doc_revision, &result) {
+                        Ok(outline) => {
+                            self.record("outline.ready", json!({ "docRevision": doc_revision, "fallback": outline.fallback, "headings": outline.headings.len() }));
+                            self.outline = Some(outline);
+                        }
+                        Err(error) => self.record("outline.error", json!({ "error": error })),
+                    }
+                }
+            }
+            PreviewEvent::Snapshot { revision, source } => {
+                if self.jump_waiting == Some(revision) {
+                    self.jump_waiting = None;
+                    let origin = self.selected.and_then(|i| self.preview.origins().get(i).cloned());
+                    if let Some(Some(range)) = origin.map(|o| o.origin) {
+                        self.finish_jump(&range, &source, revision, json!({ "path": "snapshot" }));
+                    }
+                }
+            }
+            PreviewEvent::Pdf { pdf, hash, manifest_hash, revision } => {
+                self.record("pdf.ready", json!({ "revision": revision, "hash": hash, "manifestHash": manifest_hash, "bytes": pdf.len() }));
+                self.pdf = Some(PdfDoc { revision, bytes: pdf, hash });
+            }
+            PreviewEvent::State | PreviewEvent::Page { .. } => {}
+        }
+    }
+
+    fn write_draft(&mut self) {
+        if !self.draft_dirty || !self.doc.is_dirty() || self.draft_written.is_some_and(|at| at.elapsed() < Duration::from_millis(1500)) {
+            return;
+        }
+        let path = self.doc.path.clone();
+        let disk = path.as_deref().and_then(|p| DiskStamp::of(p).ok());
+        let draft = Draft {
+            schema: DRAFT_SCHEMA,
+            path: path.clone(),
+            text: self.doc.text.clone(),
+            saved_text: self.doc.saved_text.clone(),
+            disk: disk.as_ref().map(Into::into),
+            updated_ms: RecoveryStore::now_ms(),
+        };
+        match self.recovery.write(&draft) {
+            Ok(()) => {
+                self.draft_dirty = false;
+                self.draft_written = Some(Instant::now());
+                self.record("draft.written", json!({ "path": path, "chars": draft.text.chars().count(), "updatedMs": draft.updated_ms }));
+            }
+            Err(error) => self.record("draft.failed", json!({ "error": error.to_string() })),
+        }
+    }
+
+    /// 滚轮闭环：Rust 组件入口没有程序化滚动通道（AutoUI 缺口 G-01），
+    /// 向自己的窗口投递滚轮消息，并用 `on_scroll` 读回的位置逼近目标。
+    fn drive_scroll(&mut self) {
+        let Some(target) = self.scroll_target else { return };
+        let diff = target - self.scroll_y;
+        // 滚轮消息的最小粒度约 1.5 px，容差取 2.5 px。
+        if diff.abs() <= 2.5 {
+            self.scroll_target = None;
+            self.scroll_step = None;
+            self.record("scroll.reached", json!({ "target": target, "measured": self.scroll_y, "error": self.scroll_y - target }));
+            return;
+        }
+        #[cfg(windows)]
+        if let Some(hwnd) = self.hwnd {
+            let now = Instant::now();
+            if let Some(step) = self.scroll_step {
+                if !step.settling {
+                    if (self.scroll_y - step.origin).abs() > 0.75 {
+                        self.scroll_step = Some(ScrollStep { settling: true, last: now, last_y: self.scroll_y, ..step });
+                    } else if now.duration_since(step.since) >= Duration::from_millis(1500) {
+                        self.scroll_failures += 1;
+                        self.record("scroll.nomove", json!({ "units": step.units, "scroll": self.scroll_y, "failures": self.scroll_failures }));
+                        self.scroll_step = None;
+                        if self.scroll_failures >= 3 {
+                            self.record("scroll.failed", json!({ "target": target, "measured": self.scroll_y }));
+                            self.scroll_target = None;
+                            self.scroll_failures = 0;
+                        }
+                    }
+                    return;
+                }
+                if (self.scroll_y - step.last_y).abs() > 0.75 {
+                    self.scroll_step = Some(ScrollStep { last: now, last_y: self.scroll_y, ..step });
+                    return;
+                }
+                if now.duration_since(step.last) < Duration::from_millis(350) {
+                    return;
+                }
+                let moved = self.scroll_y - step.origin;
+                self.record("scroll.step", json!({ "units": step.units, "moved": moved, "scroll": self.scroll_y, "failures": self.scroll_failures }));
+                if moved.abs() > 0.75 {
+                    self.scroll_px_per_unit = (moved / step.units).abs().clamp(0.3, 200.0);
+                    self.scroll_failures = 0;
+                }
+                self.scroll_step = None;
+            }
+            let scale = self.dpi as f32 / 96.0;
+            let _ = wininput::post_mouse_move(hwnd, ((LEFT_W + EDITOR_W + 240.0) * scale) as i32, (420.0 * scale) as i32);
+            let units = (diff / self.scroll_px_per_unit).clamp(-1200.0, 1200.0);
+            wininput::post_wheel(hwnd, -(units.round() as i32));
+            self.scroll_step = Some(ScrollStep { units, origin: self.scroll_y, since: Instant::now(), last: Instant::now(), last_y: self.scroll_y, settling: false });
+        }
+    }
+
+    fn discover_window(&mut self) {
+        if self.hwnd.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        if let Some(hwnd) = wininput::find_main_window() {
+            let installed = wininput::install_counter(hwnd);
+            self.dpi = wininput::window_dpi(hwnd);
+            self.hwnd = Some(hwnd);
+            let size = wininput::client_size(hwnd);
+            self.shared.lock().map(|mut s| {
+                s.hwnd = Some(hwnd);
+                s.dpi = self.dpi;
+                s.client = (size.width, size.height);
+            }).ok();
+            self.record("window", json!({ "dpi": self.dpi, "scale": self.dpi as f32 / 96.0, "clientPhysical": [size.width, size.height], "messageCounterInstalled": installed }));
+        }
+    }
+
+    fn poll(&mut self) {
+        let events = self.preview.tick();
+        for event in events {
+            self.handle_event(event);
+        }
+        let settled = Some((self.preview.revision, self.preview.status)).filter(|(_, s)| !s.in_progress() && *s != Status::Idle);
+        if settled.is_some() && settled != self.settled {
+            self.settled = settled;
+            self.record(
+                "layout.settled",
+                json!({ "revision": self.preview.revision, "status": format!("{:?}", self.preview.status), "displayRevision": self.preview.display.as_ref().map(|d| d.revision),
+                    "pages": self.preview.display.as_ref().map(|d| d.pages.len()), "pdfHash": self.preview.display.as_ref().map(|d| d.pdf_hash.clone()),
+                    "diagnostics": self.preview.diagnostics.iter().map(|d| d.code.clone()).collect::<Vec<_>>(),
+                    "timingsMs": self.preview.display.as_ref().map(|d| d.timings["total"]["ms"].clone()) }),
+            );
+            self.request_outline();
+        }
+        let total = self.preview.display.as_ref().map_or(0, |d| d.pages.len() as u32);
+        self.preview.wanted_pages = (1..=total).collect();
+        self.preview.request_visible_pages();
+        let mut tags = Vec::new();
+        let mut ready = total > 0;
+        for page in self.preview.display.iter().flat_map(|d| d.pages.iter()) {
+            match self.preview.page(page.number) {
+                Some(image) => tags.push((page.number, image.tag.trim_matches('"').to_string())),
+                None => ready = false,
+            }
+        }
+        self.write_draft();
+        self.drive_scroll();
+        self.discover_window();
+        let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
+        let selection = cursor.filter(|(_, _, bytes)| *bytes > 0).map(|(line, col, bytes)| json!({ "from": [line, col], "utf8Bytes": bytes }));
+        let state = json!({
+            "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
+            "layoutStatus": self.layout_status(), "preset": self.presets.selected, "diagnostics": self.preview.diagnostics.iter().map(|d| json!({ "code": d.code, "message": d.message, "error": d.is_error() })).collect::<Vec<_>>(),
+            "notice": self.notice.as_ref().map(|n| json!({ "kind": n.kind, "text": n.text, "choices": n.choices.iter().map(|c| c.0).collect::<Vec<_>>() })),
+            "export": self.export_json(), "draftPending": self.pending_draft.is_some(), "draftWritten": self.draft_written.is_some(),
+            "outline": self.outline.as_ref().map(|o| json!({ "revision": o.revision, "fallback": o.fallback,
+                "headings": o.headings.iter().map(|h| json!({ "id": h.id, "level": h.level, "text": h.text, "line": h.line })).collect::<Vec<_>>() })),
+            "origins": self.preview.origins().iter().map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page, "x": o.x, "y": o.y })).collect::<Vec<_>>(),
+            "displayIsCurrent": self.preview.display_is_current(), "sourcePath": self.preview.source_path, "zoom": self.zoom, "recoveryRoot": self.recovery.root(),
+        });
+        let mut shared = self.shared.lock().expect("shared");
+        shared.ticks += 1;
+        shared.pages_loaded = ready;
+        shared.display_revision = self.preview.display.as_ref().map(|d| d.revision);
+        shared.page_tags = tags;
+        shared.pointer = self.pointer;
+        shared.editor_text = self.editor_text.clone();
+        shared.cursor = cursor;
+        shared.scroll_y = self.scroll_y;
+        shared.scroll_x = self.scroll_x_holder;
+        shared.state["scroll"] = json!({ "x": shared.scroll_x, "y": self.scroll_y, "target": self.scroll_target, "viewport": shared.viewport });
+        shared.sidecar_pid = self.preview.client.as_ref().map(|c| c.pid).unwrap_or(0);
+        shared.selected = self.selected.and_then(|i| self.preview.origins().get(i)).map(|o| o.occurrence.clone());
+        shared.state = state;
+    }
+
+    fn run_commands(&mut self) {
+        let commands: Vec<Cmd> = std::mem::take(&mut *self.commands.lock().expect("commands"));
+        for command in commands {
+            match command {
+                Cmd::Open(path) => self.load_document(&path),
+                Cmd::New => self.on(Msg::New),
+                Cmd::SetText(text) => {
+                    self.doc.set_text(&text);
+                    self.push_editor_text();
+                    self.preview.edit(&text);
+                    self.draft_dirty = true;
+                    self.record("script.text", json!({ "chars": text.chars().count(), "docRevision": self.doc.revision }));
+                }
+                Cmd::Save => self.on(Msg::Save),
+                Cmd::SaveAs => self.on(Msg::SaveAsDialog),
+                Cmd::ExportStart => self.on(Msg::ExportStart),
+                Cmd::ExportConfirm => self.on(Msg::ExportConfirm),
+                Cmd::ExportClose => self.export = None,
+                Cmd::Preset(id) => self.on(Msg::Preset(id)),
+                Cmd::SavePresets => self.on(Msg::SavePresets),
+                Cmd::OutlinePick(index) => self.on(Msg::OutlinePick(index)),
+                Cmd::Notice(index) => self.on(Msg::Notice(index)),
+                Cmd::PageClick(page, x, y) => {
+                    self.pointer = Some((page, x, y));
+                    self.page_click(page, "command");
+                }
+                Cmd::Zoom(zoom) => {
+                    self.zoom = zoom;
+                    self.fit_width = false;
+                    self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
+                }
+                Cmd::SetCursor(line, col) => {
+                    code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+                }
+                Cmd::Reveal(page, y) => self.reveal(page, y),
+                Cmd::DiagPick(index) => self.locate_diagnostic(index),
+                Cmd::Diagnostics => self.on(Msg::DiagToggle),
+                Cmd::Find(query) => {
+                    self.find_open = true;
+                    self.on(Msg::Query(query));
+                }
+                Cmd::FindNext => self.on(Msg::FindNext),
+                Cmd::FocusEditor => {
+                    let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
+                }
+                Cmd::Exit => {
+                    self.record("app.exit", json!({ "dirty": self.doc.is_dirty() }));
+                    self.preview.shutdown();
+                    std::process::exit(0);
+                }
+            }
+        }
+    }
+}
+
+impl Component for App {
+    type Msg = Msg;
+
+    fn on(&mut self, msg: Self::Msg) {
+        match msg {
+            Msg::Tick => {
+                self.run_commands();
+                self.poll();
+            }
+            Msg::EditorChanged => {
+                let text = code_editor::code_editor_text(EDITOR_KEY).unwrap_or_default();
+                if text != self.editor_text {
+                    self.editor_text = text.clone();
+                    self.doc.set_text(&text);
+                    self.preview.edit(&text);
+                    self.draft_dirty = true;
+                }
+            }
+            Msg::Zoom(delta) => {
+                self.zoom = (self.zoom * delta).clamp(0.25, 4.0);
+                self.fit_width = false;
+                self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
+            }
+            Msg::FitWidth => {
+                self.fit_width = true;
+                let (w, _) = self.page_geometry(1);
+                if self.viewport_w > 0.0 {
+                    self.zoom = ((self.viewport_w - 72.0) / w).clamp(0.1, 4.0);
+                }
+            }
+            Msg::Actual => {
+                self.zoom = 1.0;
+                self.fit_width = false;
+            }
+            Msg::PageMove(page, x, y) => {
+                self.shared.lock().map(|mut s| s.moves += 1).ok();
+                self.pointer = Some((page, x, y));
+                self.shared.lock().map(|mut s| s.pointer = Some((page, x, y))).ok();
+            }
+            Msg::PageClick(page) => self.page_click(page, "mouse"),
+            Msg::Scrolled(metrics) => {
+                // 只读实测滚动位置；程序化滚动由滚轮闭环维护。
+                self.viewport_w = metrics.viewport_w;
+                self.scroll_y = metrics.offset_y.max(0.0);
+                self.scroll_x_holder = metrics.offset_x;
+                self.shared.lock().map(|mut s| s.viewport = Some((metrics.viewport_w, metrics.viewport_h, metrics.content_w, metrics.content_h))).ok();
+                if self.fit_width {
+                    let (w, _) = self.page_geometry(1);
+                    self.zoom = ((metrics.viewport_w - 72.0) / w).clamp(0.1, 4.0);
+                }
+            }
+            Msg::OpenDialog => {
+                let answer = auto_ui_runtime::ui::dialog::open(".ad, .md");
+                self.record("dialog", json!({ "kind": "open", "path": answer, "cancelled": answer.is_empty() }));
+                if !answer.is_empty() {
+                    self.load_document(Path::new(&answer));
+                }
+            }
+            Msg::New => {
+                if self.doc.is_dirty() {
+                    self.notice("confirm", "当前稿件有未保存的修改。", vec![("保存…", Action::Save), ("不保存", Action::NewUnsaved), ("取消", Action::Cancel)]);
+                } else {
+                    self.new_document();
+                }
+            }
+            Msg::Save => self.save(),
+            Msg::SaveAsDialog => self.save_as(),
+            Msg::ExportStart => self.export_start(),
+            Msg::ExportConfirm => self.export_confirm(),
+            Msg::ExportClose => self.export = None,
+            Msg::Notice(index) => self.choose(index),
+            Msg::Preset(id) => self.switch_preset(&id),
+            Msg::SavePresets => self.save_presets(),
+            Msg::LayoutToggle => self.layout_open = !self.layout_open,
+            Msg::DiagToggle => self.diagnostics_open = !self.diagnostics_open,
+            Msg::DiagPick(index) => self.locate_diagnostic(index),
+            Msg::FindToggle => self.find_open = !self.find_open,
+            Msg::Query(query) => self.query = query,
+            Msg::FindNext => {
+                let found = code_editor::code_editor_find(EDITOR_KEY);
+                let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
+                let line_has = cursor.and_then(|(line, _, _)| self.doc.text.lines().nth(line)).is_some_and(|l| !self.query.is_empty() && l.contains(&self.query));
+                self.record("find.next", json!({ "query": self.query, "found": found, "cursor": cursor, "lineHasQuery": line_has }));
+            }
+            Msg::OutlinePick(index) => self.outline_pick(index),
+            Msg::ToPage => self.jump_to_page(),
+            Msg::ToSource => {
+                if let Some(index) = self.selected {
+                    self.jump_from_page(index, "keyboard");
+                }
+            }
+            Msg::PrevAnchor => self.move_selection(-1),
+            Msg::NextAnchor => self.move_selection(1),
+        }
+    }
+
+    fn tick_interval_ms(&self) -> Option<u32> {
+        Some(40)
+    }
+
+    fn tick_msg(&self) -> Option<Self::Msg> {
+        Some(Msg::Tick)
+    }
+
+    fn key_bindings(&self) -> std::collections::HashMap<String, String> {
+        [
+            ("Ctrl+O", "open"), ("Ctrl+N", "new"), ("Ctrl+S", "save"), ("Ctrl+E", "export"), ("Ctrl+B", "toPage"), ("Ctrl+G", "toSource"),
+            ("Ctrl+J", "nextAnchor"), ("Ctrl+K", "prevAnchor"), ("Ctrl+D", "diagnostics"), ("Ctrl+L", "layout"), ("Ctrl+F", "find"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    }
+
+    fn key_message(&self, key: &str) -> Option<Self::Msg> {
+        Some(match key {
+            "Ctrl+O" => Msg::OpenDialog,
+            "Ctrl+N" => Msg::New,
+            "Ctrl+S" => Msg::Save,
+            "Ctrl+E" => Msg::ExportStart,
+            "Ctrl+B" => Msg::ToPage,
+            "Ctrl+G" => Msg::ToSource,
+            "Ctrl+J" => Msg::NextAnchor,
+            "Ctrl+K" => Msg::PrevAnchor,
+            "Ctrl+D" => Msg::DiagToggle,
+            "Ctrl+L" => Msg::LayoutToggle,
+            "Ctrl+F" => Msg::FindToggle,
+            _ => return None,
+        })
+    }
+
+    fn view(&self) -> View<Self::Msg> {
+        self.app_view()
+    }
+}
+
+static SHARED: std::sync::OnceLock<Arc<Mutex<Shared>>> = std::sync::OnceLock::new();
+static COMMANDS: std::sync::OnceLock<Arc<Mutex<Vec<Cmd>>>> = std::sync::OnceLock::new();
+static EVIDENCE: std::sync::OnceLock<Option<Arc<Evidence>>> = std::sync::OnceLock::new();
+
+fn flag(name: &str, args: &[String]) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+}
+
+impl Default for App {
+    fn default() -> Self {
+        EVIDENCE.get_or_init(|| {
+            let args: Vec<String> = std::env::args().collect();
+            let out = flag("--out", &args).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+            let evidence = Evidence::create(&out.join("events.jsonl")).ok().map(Arc::new);
+            if let Some(evidence) = &evidence {
+                evidence.log("app.start", json!({ "args": args, "pid": std::process::id() }));
+            }
+            if args.iter().any(|a| a == "--auto") {
+                let shared = Arc::clone(SHARED.get_or_init(Default::default));
+                let commands = Arc::clone(COMMANDS.get_or_init(Default::default));
+                let evidence = evidence.clone();
+                let stage = flag("--stage", &args).unwrap_or_else(|| "main".into());
+                std::thread::Builder::new()
+                    .name("autopub-app-script".into())
+                    .spawn(move || script::run(shared, commands, evidence, out.clone(), &stage))
+                    .expect("spawn script thread");
+            }
+            evidence
+        });
+        let mut app = App {
+            doc: DocumentState::new_untitled(),
+            presets: PresetsFile::defaults(),
+            recovery: RecoveryStore::new(auto_pub::recover::RecoveryStore::default_location().unwrap_or_else(|| std::env::temp_dir().join("AutoPub").join("recovery"))),
+            pending_draft: None,
+            preview: PreviewModel::default(),
+            outline: None,
+            pdf: None,
+            export: None,
+            notice: None,
+            zoom: 1.0,
+            fit_width: false,
+            scroll_y: 0.0,
+            scroll_x_holder: 0.0,
+            scroll_target: None,
+            scroll_step: None,
+            scroll_failures: 0,
+            scroll_px_per_unit: 1.5,
+            viewport_w: 0.0,
+            pointer: None,
+            selected: None,
+            layout_open: false,
+            diagnostics_open: false,
+            find_open: false,
+            query: String::new(),
+            editor_text: String::new(),
+            draft_dirty: false,
+            draft_written: None,
+            jump_waiting: None,
+            settled: None,
+            hwnd: None,
+            dpi: 96,
+            evidence: EVIDENCE.get().cloned().flatten(),
+            shared: Arc::clone(SHARED.get_or_init(Default::default)),
+            commands: Arc::clone(COMMANDS.get_or_init(Default::default)),
+        };
+        if let Some(path) = flag("--file", &std::env::args().collect::<Vec<_>>()) {
+            app.load_document(Path::new(&path));
+        }
+        app
+    }
+}
+
+/// 启动入口：`main.rs` 调用。
+pub fn main() -> auto_ui_runtime::ui::AppResult<()> {
+    if std::env::args().any(|a| a == "--dpi-unaware") {
+        eprintln!("dpi-unaware={}", wininput::set_dpi_unaware());
+    }
+    if let Ok(filter) = std::env::var("AUTOPUB_LOG") {
+        let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init();
+    }
+    auto_lang_core::set_ui_host_install_hook(auto_ui_runtime::install_ui_host_capabilities);
+    auto_ui_runtime::install_ui_host_capabilities();
+    auto_ui_runtime::ui::iced::run_app_with_title::<App>(Some("AutoPub"))
+}

@@ -1,0 +1,15 @@
+{"ts":1796342999747,"kind":"app.start","args":["D:\\autostack\\auto-pub\\target\\release\\auto-pub.exe","--auto","--out","probe/out/run-004-rec","--stage","recover","--file","D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad"],"pid":12748}
+{"ts":1796342999757,"kind":"doc.opened","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","resourceRoot":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796342999757,"kind":"recovery","text":"发现上次异常退出时未保存的修改（草稿时间戳 1796342998531）。磁盘上是已保存的版本；恢复后仍是未保存状态。","choices":["恢复未保存的修改","丢弃草稿"]}
+{"ts":1796343001375,"kind":"session.opened","sourcePath":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","sidecarPid":50380}
+{"ts":1796343001377,"kind":"window","dpi":192,"scale":2.0,"clientPhysical":[2560,1600],"messageCounterInstalled":true}
+{"ts":1796343001404,"kind":"recovery","choice":"恢复未保存的修改","index":0}
+{"ts":1796343001406,"kind":"draft.restored","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","chars":3039,"dirty":true}
+{"ts":1796343001409,"kind":"draft.written","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","chars":3039,"updatedMs":1796343001406}
+{"ts":1796343003286,"kind":"screenshot","file":"10-recover-restore.png","result":"Ok(\"rect=196,196,2586,1671 dpi=192 print=True visible=True iconic=False\")"}
+{"ts":1796343004721,"kind":"doc.saved","path":"D:\\autostack\\auto-pub\\probe\\out\\run-004-rec\\paper\\paper.ad","bytes":6439,"docRevision":1}
+{"ts":1796343004741,"kind":"ap01.recovery","restore":true,"before":{"pending":true,"diskHash":"c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc","editorMatchesDisk":true,"notice":{"kind":"recovery","text":"发现上次异常退出时未保存的修改（草稿时间戳 1796342998531）。磁盘上是已保存的版本；恢复后仍是未保存状态。","choices":["恢复未保存的修改","丢弃草稿"]}},"choiceIndex":0,"noticeClosed":true,"draftExisted":true,"diskUnchanged":true,"editorIsDraft":true,"draftFileAfter":true,"dirty":true,"pass":true,"savedAfterRestore":true}
+{"ts":1796343006067,"kind":"layout.settled","revision":3,"status":"Success","displayRevision":3,"pages":4,"pdfHash":"9dec65c5503d38dfc18ff689dd0b3f038d2e670522bd390c8bcc952f8b889bc2","diagnostics":[],"timingsMs":null}
+{"ts":1796343006220,"kind":"screenshot","file":"11-recovery-done.png","result":"Ok(\"rect=196,196,2586,1671 dpi=192 print=True visible=True iconic=False\")"}
+{"ts":1796343006322,"kind":"outline.ready","docRevision":1,"fallback":false,"headings":10}
+{"ts":1796343007629,"kind":"app.exit","dirty":false}

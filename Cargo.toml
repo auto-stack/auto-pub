@@ -1,0 +1,18 @@
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[workspace]
+members = ["crates/auto-pub"]
+resolver = "2"
+
+# 与 auto-ui 工作区一致的 iced 补丁（容器/渲染崩溃族修复，见 auto-ui Cargo.toml）。
+[patch.crates-io]
+iced_widget = { path = "../auto-ui/crates/patches/iced_widget" }
+iced_wgpu = { path = "../auto-ui/crates/patches/iced_wgpu" }
+
+[profile.release]
+debug = false
+opt-level = 3

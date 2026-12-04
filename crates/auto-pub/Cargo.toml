@@ -1,0 +1,54 @@
+[package]
+name = "auto-pub"
+version = "0.1.0"
+edition = "2021"
+description = "AutoPub：基于 AutoUI 的 AutoOS 专业文档创作与排版应用（AutoDown 源稿 → Auto 模板 → Typst → PDF）。"
+license = "MIT"
+
+[lib]
+name = "auto_pub"
+path = "src/lib.rs"
+
+[[bin]]
+name = "auto-pub"
+path = "src/main.rs"
+
+[[bin]]
+# PLAN-001 原生预览与定位探针。
+name = "auto-pub-probe"
+path = "src/bin/probe.rs"
+
+[[bin]]
+# PLAN-001 对照实验：仅 winit 的最小窗口，验证投递消息是否产生 winit 事件。
+name = "auto-pub-winit-ping"
+path = "src/bin/winit_ping.rs"
+
+[features]
+default = ["ui-iced"]
+ui-iced = ["auto-ui-runtime/ui-iced"]
+
+[dependencies]
+auto-ui-runtime = { path = "../../../auto-ui/crates/auto-ui-runtime" }
+auto-lang-core = { path = "../../../auto-lang/crates/auto-lang-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+dirs = "6"
+base64 = "0.22"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+winit = { version = "0.30.13", features = ["rwh_06"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_Threading",
+    "System",
+] }
+
+[dev-dependencies]
+tempfile = "3"
