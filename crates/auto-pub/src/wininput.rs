@@ -17,7 +17,7 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, EnumThreadWindows, EnumWindows, GetClassNameW, GetClientRect, GetDlgCtrlID,
         BM_CLICK, GetGUIThreadInfo, GetParent, GetWindowThreadProcessId, GetWindowTextW, GUITHREADINFO, IsWindowVisible,
-        PostMessageW, SendMessageW,
+        PostMessageW, SendMessageW, GetWindowRect, SetWindowPos, IsZoomed, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_RESTORE,
     };
 
     pub struct Rect {
@@ -178,6 +178,23 @@ mod imp {
         let mut rect = RECT::default();
         unsafe { let _ = GetClientRect(hwnd(raw), &mut rect); };
         Rect { width: rect.right, height: rect.bottom }
+    }
+
+    /// 把客户区调整为 `width` × `height` 物理像素（不激活、不置顶、不移动）。
+    pub fn set_client_size(raw: isize, width: i32, height: i32) -> bool {
+        let mut window = RECT::default();
+        let mut client = RECT::default();
+        unsafe {
+            // 最大化的窗口会忽略尺寸调整，先还原。
+            if IsZoomed(hwnd(raw)).as_bool() {
+                let _ = ShowWindow(hwnd(raw), SW_RESTORE);
+            }
+            if GetWindowRect(hwnd(raw), &mut window).is_err() || GetClientRect(hwnd(raw), &mut client).is_err() {
+                return false;
+            }
+            let (extra_w, extra_h) = (window.right - window.left - client.right, window.bottom - window.top - client.bottom);
+            SetWindowPos(hwnd(raw), None, 0, 0, width + extra_w, height + extra_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE).is_ok()
+        }
     }
 
     fn at(x: i32, y: i32) -> LPARAM {
@@ -569,6 +586,9 @@ pub mod imp {
         vec![]
     }
     pub fn post_set_focus(_: isize) {}
+    pub fn set_client_size(_: isize, _: i32, _: i32) -> bool {
+        false
+    }
     pub fn post_wheel(_: isize, _: i32) {}
     pub fn click_dialog_button(_: u32, _: i32) -> String {
         "unsupported".into()

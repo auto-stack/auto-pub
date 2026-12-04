@@ -11,6 +11,7 @@ use auto_pub::recover::{Draft, RecoveryStore, DRAFT_SCHEMA};
 use auto_pub::preview::{PreviewEvent, PreviewModel, Status};
 use auto_pub::wininput;
 use auto_ui_runtime::ui::code_editor;
+use auto_ui_runtime::ui::style;
 use auto_ui_runtime::ui::view::ScrollMetrics;
 use auto_ui_runtime::ui::{Component, View};
 #[path = "app_view.rs"]
@@ -26,9 +27,23 @@ use std::time::{Duration, Instant};
 
 pub const EDITOR_KEY: &str = "autopub-editor";
 const PAGE_GAP: f32 = 24.0;
-/// 左栏与编辑栏的逻辑宽度；页面视口从 `LEFT_W + EDITOR_W` 开始。
-const LEFT_W: f32 = 300.0;
-const EDITOR_W: f32 = 470.0;
+/// 导航栏的逻辑宽度；其余宽度由 [`Geometry`] 按窗口宽度推算。
+const NAV_W: f32 = 248.0;
+/// 页面两侧留白、页边标记列与间距合计的逻辑像素。
+const PAGE_CHROME: f32 = 72.0;
+/// 窗口逻辑宽度低于此值时为窄窗口：正文与预览一次只显示一个。
+const NARROW_BELOW: f32 = 1024.0;
+
+/// 工作台各栏的逻辑几何（像素）。页面点击、适合宽度和滚轮投递共用它。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Geometry {
+    pub window_w: f32,
+    pub narrow: bool,
+    pub nav_w: f32,
+    pub editor_w: f32,
+    pub preview_x: f32,
+    pub preview_w: f32,
+}
 pub(crate) const EDIT_TAIL: &str = "\n\n补记：导出确认之前又改了。\n";
 const UNTITLED: &str = "---\ntitle: 未命名\nauthors: \nlang: zh\n---\n\n# 标题 ^sec-intro\n\n正文。\n";
 
@@ -42,6 +57,15 @@ struct ScrollStep {
     last: Instant,
     last_y: f32,
     settling: bool,
+}
+
+/// 编辑器一次滚轮投递后的观测：等光标矩形变化，再停稳，再决定下一步。
+#[derive(Clone, Copy, Debug)]
+struct EditorStep {
+    last_move: Instant,
+    /// 最近一次读到的光标矩形纵坐标；光标不可见时为空。
+    last_y: Option<f32>,
+    tries: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +95,11 @@ pub enum Msg {
     Query(String),
     FindNext,
     OutlinePick(usize),
+    Workspace(bool),
+    NavToggle,
+    NavTab(bool),
+    NarrowPane(bool),
+    PageStep(i32),
     ToPage,
     ToSource,
     PrevAnchor,
@@ -136,7 +165,13 @@ pub enum Cmd {
     Notice(usize),
     PageClick(u32, f32, f32),
     Zoom(f32),
+    FitWidth,
+    PageStep(i32),
     SetCursor(usize, usize),
+    NavToggle,
+    NavTab(bool),
+    Workspace(bool),
+    NarrowPane(bool),
     Reveal(u32, f32),
     DiagPick(usize),
     Diagnostics,
@@ -167,6 +202,7 @@ pub struct Shared {
     pub viewport: Option<(f32, f32, f32, f32)>,
     pub moves: u32,
     pub state: Value,
+    pub geometry: Option<(f32, f32, f32, f32, f32)>,
 }
 
 pub struct App {
@@ -190,6 +226,26 @@ pub struct App {
     viewport_w: f32,
     pointer: Option<(u32, f32, f32)>,
     selected: Option<usize>,
+    /// 光标所在块在来源映射里的下标；只在显示版本有效时有值。
+    caret_block: Option<usize>,
+    caret_heading: Option<usize>,
+    /// 页面 → 源稿后放进查找栏的着色模式，及其绑定的文档与显示修订。
+    range_query: Option<String>,
+    range_doc_revision: Option<u64>,
+    range_display_revision: Option<u64>,
+    page_index: u32,
+    viewport_h: f32,
+    workspace_layout: bool,
+    nav_open: bool,
+    nav_tab_files: bool,
+    was_narrow: bool,
+    narrow_preview: bool,
+    /// 定位后需要把光标滚进可见区域；组件入口没有编辑器滚动通道（G-01），
+    /// 用光标矩形读回位置，向编辑器投递滚轮逼近。
+    editor_follow: Option<Instant>,
+    editor_step: Option<EditorStep>,
+    /// 编辑器滚动偏移的估计值（内容空间像素）。
+    editor_offset: Option<f32>,
     layout_open: bool,
     diagnostics_open: bool,
     find_open: bool,
@@ -197,7 +253,8 @@ pub struct App {
     editor_text: String,
     draft_dirty: bool,
     draft_written: Option<Instant>,
-    jump_waiting: Option<u64>,
+    /// 等待源稿快照的定位：显示版本与要补全的记录。
+    jump_waiting: Option<(u64, Value)>,
     settled: Option<(u64, Status)>,
     hwnd: Option<isize>,
     dpi: u32,
@@ -242,6 +299,20 @@ fn block_occurrence(message: &str) -> Option<String> {
     let tail = &message[start..];
     let end = tail.find(char::is_whitespace).unwrap_or(tail.len());
     Some(tail[..end].to_string())
+}
+
+/// 把一段文字按字面转成正则，交给编辑器的查找着色。
+fn regex_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c.is_whitespace() {
+            out.push(c);
+        } else {
+            out.push('\\');
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn untitled_path() -> PathBuf {
@@ -522,7 +593,7 @@ impl App {
         match self.preview.snapshot_text(display_revision) {
             Some(snapshot) => self.finish_jump(&range, &snapshot, display_revision, base),
             None => {
-                self.jump_waiting = Some(display_revision);
+                self.jump_waiting = Some((display_revision, base));
                 if !self.preview.request_snapshot(display_revision) {
                     self.notice("error", "无法取得该页对应的源稿快照。", vec![("取消", Action::Cancel)]);
                 }
@@ -541,6 +612,8 @@ impl App {
             let line = line.min(self.doc.text.split_inclusive('\n').count().saturating_sub(1));
             let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
             code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+            self.follow_caret();
+            base["range"] = self.show_range(range);
             base["line0"] = json!(line);
             base["cursor"] = json!(code_editor::code_editor_cursor(EDITOR_KEY));
             self.notice = None;
@@ -554,6 +627,139 @@ impl App {
             );
         }
         self.record("jump.source", base);
+    }
+
+    /// 页面 → 源稿的范围高亮。编辑器没有按范围着色的接口（AutoUI 缺口 G-04），
+    /// 把范围首行按字面放进查找栏着色；跨行范围只着色首行。只对当前有效的显示版本设置，
+    /// 文档或显示修订变化后由 [`App::poll`] 清除。
+    fn show_range(&mut self, range: &SourceOrigin) -> Value {
+        let text = &self.doc.text;
+        let piece = text.get(range.start.utf8 as usize..range.end.utf8 as usize).unwrap_or("");
+        let first = piece.lines().next().unwrap_or("").trim();
+        let (line0, _) = line_col(text, range.start.utf16 as usize);
+        let (line_end, _) = line_col(text, (range.end.utf16 as usize).saturating_sub(1));
+        let current = self.preview.display_is_current();
+        let shown = current && first.chars().count() >= 2;
+        if shown {
+            self.query = regex_escape(first);
+            self.range_query = Some(self.query.clone());
+            self.range_doc_revision = Some(self.doc.revision);
+            self.range_display_revision = self.preview.display.as_ref().map(|d| d.revision);
+        }
+        json!({ "line0": line0, "lineEnd": line_end, "firstLine": first, "highlight": shown, "displayIsCurrent": current })
+    }
+
+    fn clear_range(&mut self) {
+        let (doc, display) = (self.range_doc_revision, self.range_display_revision);
+        if let Some(query) = self.range_query.take() {
+            if self.query == query {
+                self.query = String::new();
+            }
+            self.range_doc_revision = None;
+            self.range_display_revision = None;
+            self.record("link.cleared", json!({ "kind": "range", "rangeDocRevision": doc, "rangeDisplayRevision": display, "docRevision": self.doc.revision,
+                "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "displayIsCurrent": self.preview.display_is_current() }));
+        }
+    }
+
+    /// 定位后让编辑器把光标滚到可见区域。
+    fn follow_caret(&mut self) {
+        self.editor_follow = Some(Instant::now());
+        self.editor_step = None;
+    }
+
+    fn drive_editor_scroll(&mut self) {
+        let Some(started) = self.editor_follow else { return };
+        // 等设置光标后的那一帧布局。
+        if self.editor_step.is_none() && started.elapsed() < Duration::from_millis(120) {
+            return;
+        }
+        let Some((rect, target)) = code_editor::code_editor_with(EDITOR_KEY, |core| (core.caret_rect(), core.caret_offset_y())) else { return };
+        let Some(target) = target else { return };
+        let geometry = self.geometry();
+        let window_h = style::theme::window_height().max(200.0);
+        let (low, high) = (80.0, (window_h - 220.0).max(160.0));
+        // 光标矩形只在光标可见时有值；可见时顺带得到编辑器的滚动偏移。
+        if let Some(rect) = rect {
+            self.editor_offset = Some((target - rect.y).max(0.0));
+            if (low..=high).contains(&rect.y) {
+                self.record("editor.scroll.reached", json!({ "caretY": rect.y, "offset": self.editor_offset, "window": [low, high], "tries": self.editor_step.map_or(0, |s| s.tries) }));
+                self.editor_follow = None;
+                self.editor_step = None;
+                return;
+            }
+        }
+        #[cfg(windows)]
+        if let Some(hwnd) = self.hwnd {
+            if geometry.editor_w <= 0.0 {
+                return;
+            }
+            let now = Instant::now();
+            if let Some(step) = self.editor_step {
+                if rect.map(|r| r.y) != step.last_y {
+                    self.editor_step = Some(EditorStep { last_move: now, last_y: rect.map(|r| r.y), ..step });
+                    return;
+                }
+                if now.duration_since(step.last_move) < Duration::from_millis(350) {
+                    return;
+                }
+                if step.tries >= 40 {
+                    self.record("editor.scroll.failed", json!({ "caretY": rect.map(|r| r.y), "caretOffsetY": target, "offset": self.editor_offset, "window": [low, high], "tries": step.tries }));
+                    self.editor_follow = None;
+                    self.editor_step = None;
+                    return;
+                }
+            }
+            let scale = self.dpi as f32 / 96.0;
+            let _ = wininput::post_mouse_move(hwnd, ((geometry.nav_w + geometry.editor_w / 2.0) * scale) as i32, ((window_h / 2.0) * scale) as i32);
+            let diff = target - self.editor_offset.unwrap_or(0.0) - (low + high) / 2.0;
+            let units = (diff / self.scroll_px_per_unit).clamp(-1200.0, 1200.0);
+            wininput::post_wheel(hwnd, -(units.round() as i32));
+            // 按投递量预估偏移；光标进入可见区域后用矩形读数校正。
+            self.editor_offset = Some((self.editor_offset.unwrap_or(0.0) + units * self.scroll_px_per_unit).max(0.0));
+            let tries = self.editor_step.map_or(1, |s| s.tries + 1);
+            self.record("editor.scroll.step", json!({ "units": units, "caretY": rect.map(|r| r.y), "caretOffsetY": target, "offset": self.editor_offset, "tries": tries }));
+            self.editor_step = Some(EditorStep { last_move: now, last_y: rect.map(|r| r.y), tries });
+        }
+    }
+
+    /// 光标所在的来源映射下标（源稿 → 页面块）。
+    fn caret_block_index(&self, line: usize, col: usize) -> Option<usize> {
+        let offset = utf16_of(&self.doc.text, line, col);
+        origin_for_offset(self.preview.origins(), offset as u64)
+    }
+
+    /// 工作台几何。窄窗口由 [`App::poll`] 折叠导航栏。
+    fn geometry(&self) -> Geometry {
+        let window_w = style::theme::window_width().max(320.0);
+        let narrow = window_w < NARROW_BELOW;
+        let nav_w = if self.nav_open { NAV_W } else { 0.0 };
+        let room = window_w - nav_w;
+        let (editor_w, preview_w) = if narrow {
+            if self.narrow_preview { (0.0, room) } else { (room, 0.0) }
+        } else {
+            let editor_w = (room * 0.38).clamp(360.0, 720.0);
+            (editor_w, room - editor_w)
+        };
+        Geometry { window_w, narrow, nav_w, editor_w, preview_x: nav_w + editor_w, preview_w }
+    }
+
+    /// 工具栏显示的当前页：顶端落在视口上部 35% 以内的最后一页。
+    fn current_page(&self) -> Option<u32> {
+        let display = self.preview.display.as_ref()?;
+        if self.viewport_h <= 0.0 {
+            return None;
+        }
+        let threshold = self.scroll_y + self.viewport_h * 0.35;
+        let mut top = 0.0;
+        let mut current = None;
+        for page in &display.pages {
+            if top <= threshold {
+                current = Some(page.number);
+            }
+            top += page.height * self.zoom + PAGE_GAP;
+        }
+        current
     }
 
     /// 源稿 → 页面：光标所在块在当前显示版本上的位置。
@@ -579,6 +785,7 @@ impl App {
         let (line, col) = line_col(&self.doc.text, located.range.start);
         let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
         code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+        self.follow_caret();
         let origins = self.preview.origins().to_vec();
         let page = origins.iter().position(|o| o.node == heading.id).map(|i| (i, origins[i].page, origins[i].y));
         if let Some((i, page, y)) = page {
@@ -635,6 +842,7 @@ impl App {
             Some(line) => {
                 let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                 code_editor::code_editor_set_cursor(EDITOR_KEY, line.0, line.1);
+                self.follow_caret();
                 (if token.is_some() { "token" } else { "block" }, Some(line))
             }
             None => ("none", None),
@@ -842,11 +1050,11 @@ impl App {
                 }
             }
             PreviewEvent::Snapshot { revision, source } => {
-                if self.jump_waiting == Some(revision) {
-                    self.jump_waiting = None;
+                if let Some((waiting, mut base)) = self.jump_waiting.take().filter(|(waiting, _)| *waiting == revision) {
                     let origin = self.selected.and_then(|i| self.preview.origins().get(i).cloned());
                     if let Some(Some(range)) = origin.map(|o| o.origin) {
-                        self.finish_jump(&range, &source, revision, json!({ "path": "snapshot" }));
+                        base["snapshotLate"] = json!(true);
+                        self.finish_jump(&range, &source, revision, base);
                     }
                 }
             }
@@ -929,7 +1137,11 @@ impl App {
                 self.scroll_step = None;
             }
             let scale = self.dpi as f32 / 96.0;
-            let _ = wininput::post_mouse_move(hwnd, ((LEFT_W + EDITOR_W + 240.0) * scale) as i32, (420.0 * scale) as i32);
+            let geometry = self.geometry();
+            if geometry.preview_w <= 0.0 {
+                return;
+            }
+            let _ = wininput::post_mouse_move(hwnd, ((geometry.preview_x + geometry.preview_w / 2.0) * scale) as i32, (420.0 * scale) as i32);
             let units = (diff / self.scroll_px_per_unit).clamp(-1200.0, 1200.0);
             wininput::post_wheel(hwnd, -(units.round() as i32));
             self.scroll_step = Some(ScrollStep { units, origin: self.scroll_y, since: Instant::now(), last: Instant::now(), last_y: self.scroll_y, settling: false });
@@ -985,10 +1197,55 @@ impl App {
         }
         self.write_draft();
         self.drive_scroll();
+        self.drive_editor_scroll();
         self.discover_window();
+        let geometry = self.geometry();
+        if geometry.narrow != self.was_narrow {
+            self.was_narrow = geometry.narrow;
+            self.nav_open = !geometry.narrow;
+            self.record("ui.narrow", json!({ "narrow": geometry.narrow, "windowW": geometry.window_w }));
+        }
+        let geometry = self.geometry();
+        // 联动高亮绑定文档与显示修订；任一变化或显示版本失效即清除。
+        if self.range_query.is_some()
+            && (self.range_doc_revision != Some(self.doc.revision)
+                || self.range_display_revision != self.preview.display.as_ref().map(|d| d.revision)
+                || !self.preview.display_is_current()
+                || self.range_query.as_deref() != Some(self.query.as_str()))
+        {
+            self.clear_range();
+        }
         let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
+        let caret_block = cursor.and_then(|(line, col, _)| self.caret_block_index(line, col)).filter(|_| self.preview.display_is_current());
+        if caret_block != self.caret_block {
+            self.caret_block = caret_block;
+            let origin = caret_block.and_then(|i| self.preview.origins().get(i));
+            self.record("link.block", json!({ "cursor": cursor.map(|(l, c, _)| [l, c]), "key": origin.map(|o| o.key.clone()), "node": origin.map(|o| o.node.clone()),
+                "occurrence": origin.map(|o| o.occurrence.clone()), "page": origin.map(|o| o.page), "anchorPt": origin.map(|o| [o.x, o.y]),
+                "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "displayIsCurrent": self.preview.display_is_current(),
+                "cleared": origin.is_none() }));
+        }
+        let caret_heading = cursor.and_then(|(line, _, _)| self.outline.as_ref().and_then(|o| o.headings.iter().rposition(|h| h.line <= line)));
+        if caret_heading != self.caret_heading {
+            self.caret_heading = caret_heading;
+            let heading = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i)));
+            self.record("link.heading", json!({ "cursor": cursor.map(|(l, c, _)| [l, c]), "id": heading.map(|h| h.id.clone()), "line0": heading.map(|h| h.line), "outlineRevision": self.outline.as_ref().map(|o| o.revision) }));
+        }
+        let total_pages = self.preview.display.as_ref().map_or(0, |d| d.pages.len() as u32);
+        if let Some(page) = self.current_page() {
+            self.page_index = page;
+        } else if self.page_index > total_pages {
+            self.page_index = total_pages;
+        }
         let selection = cursor.filter(|(_, _, bytes)| *bytes > 0).map(|(line, col, bytes)| json!({ "from": [line, col], "utf8Bytes": bytes }));
-        let state = json!({
+        let ui = json!({ "workspace": if self.workspace_layout { "layout" } else { "writing" }, "navOpen": self.nav_open, "navTab": if self.nav_tab_files { "files" } else { "outline" },
+            "narrow": geometry.narrow, "narrowPreview": self.narrow_preview, "windowW": geometry.window_w, "navW": geometry.nav_w, "editorW": geometry.editor_w,
+            "previewX": geometry.preview_x, "previewW": geometry.preview_w, "pageIndex": self.page_index, "viewportH": self.viewport_h,
+            "caretBlock": self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page })),
+            "caretMarkerShown": self.caret_marker_shown(), "rangeHighlight": self.range_query.is_some(), "query": self.query,
+            "editorFollow": self.editor_follow.is_some(), "caretY": code_editor::code_editor_with(EDITOR_KEY, |core| core.caret_rect()).flatten().map(|r| r.y) });
+        let caret_heading_json = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i))).map(|h| json!({ "id": h.id, "line0": h.line }));
+        let mut state = json!({
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
             "layoutStatus": self.layout_status(), "preset": self.presets.selected, "diagnostics": self.preview.diagnostics.iter().map(|d| json!({ "code": d.code, "message": d.message, "error": d.is_error() })).collect::<Vec<_>>(),
             "notice": self.notice.as_ref().map(|n| json!({ "kind": n.kind, "text": n.text, "choices": n.choices.iter().map(|c| c.0).collect::<Vec<_>>() })),
@@ -997,8 +1254,11 @@ impl App {
                 "headings": o.headings.iter().map(|h| json!({ "id": h.id, "level": h.level, "text": h.text, "line": h.line })).collect::<Vec<_>>() })),
             "origins": self.preview.origins().iter().map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page, "x": o.x, "y": o.y })).collect::<Vec<_>>(),
             "displayIsCurrent": self.preview.display_is_current(), "sourcePath": self.preview.source_path, "zoom": self.zoom, "recoveryRoot": self.recovery.root(),
+            "caretHeading": caret_heading_json,
+            "ui": ui,
         });
         let mut shared = self.shared.lock().expect("shared");
+        state["scroll"] = json!({ "x": self.scroll_x_holder, "y": self.scroll_y, "target": self.scroll_target, "viewport": shared.viewport });
         shared.ticks += 1;
         shared.pages_loaded = ready;
         shared.display_revision = self.preview.display.as_ref().map(|d| d.revision);
@@ -1008,10 +1268,10 @@ impl App {
         shared.cursor = cursor;
         shared.scroll_y = self.scroll_y;
         shared.scroll_x = self.scroll_x_holder;
-        shared.state["scroll"] = json!({ "x": shared.scroll_x, "y": self.scroll_y, "target": self.scroll_target, "viewport": shared.viewport });
         shared.sidecar_pid = self.preview.client.as_ref().map(|c| c.pid).unwrap_or(0);
         shared.selected = self.selected.and_then(|i| self.preview.origins().get(i)).map(|o| o.occurrence.clone());
         shared.state = state;
+        shared.geometry = Some((geometry.window_w, geometry.nav_w, geometry.editor_w, geometry.preview_x, geometry.preview_w));
     }
 
     fn run_commands(&mut self) {
@@ -1045,9 +1305,17 @@ impl App {
                     self.fit_width = false;
                     self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
                 }
+                Cmd::FitWidth => self.on(Msg::FitWidth),
+                Cmd::PageStep(step) => self.on(Msg::PageStep(step)),
                 Cmd::SetCursor(line, col) => {
+                    let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                     code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
+                    self.follow_caret();
                 }
+                Cmd::NavToggle => self.on(Msg::NavToggle),
+                Cmd::NavTab(files) => self.on(Msg::NavTab(files)),
+                Cmd::Workspace(layout) => self.on(Msg::Workspace(layout)),
+                Cmd::NarrowPane(preview) => self.on(Msg::NarrowPane(preview)),
                 Cmd::Reveal(page, y) => self.reveal(page, y),
                 Cmd::DiagPick(index) => self.locate_diagnostic(index),
                 Cmd::Diagnostics => self.on(Msg::DiagToggle),
@@ -1096,7 +1364,7 @@ impl Component for App {
                 self.fit_width = true;
                 let (w, _) = self.page_geometry(1);
                 if self.viewport_w > 0.0 {
-                    self.zoom = ((self.viewport_w - 72.0) / w).clamp(0.1, 4.0);
+                    self.zoom = ((self.viewport_w - PAGE_CHROME) / w).clamp(0.1, 4.0);
                 }
             }
             Msg::Actual => {
@@ -1114,10 +1382,11 @@ impl Component for App {
                 self.viewport_w = metrics.viewport_w;
                 self.scroll_y = metrics.offset_y.max(0.0);
                 self.scroll_x_holder = metrics.offset_x;
+                self.viewport_h = metrics.viewport_h;
                 self.shared.lock().map(|mut s| s.viewport = Some((metrics.viewport_w, metrics.viewport_h, metrics.content_w, metrics.content_h))).ok();
                 if self.fit_width {
                     let (w, _) = self.page_geometry(1);
-                    self.zoom = ((metrics.viewport_w - 72.0) / w).clamp(0.1, 4.0);
+                    self.zoom = ((metrics.viewport_w - PAGE_CHROME) / w).clamp(0.1, 4.0);
                 }
             }
             Msg::OpenDialog => {
@@ -1154,6 +1423,27 @@ impl Component for App {
                 self.record("find.next", json!({ "query": self.query, "found": found, "cursor": cursor, "lineHasQuery": line_has }));
             }
             Msg::OutlinePick(index) => self.outline_pick(index),
+            Msg::Workspace(layout) => {
+                self.workspace_layout = layout;
+                self.record("ui.workspace", json!({ "workspace": if layout { "layout" } else { "writing" } }));
+            }
+            Msg::NavToggle => {
+                self.nav_open = !self.nav_open;
+                self.record("ui.nav", json!({ "open": self.nav_open }));
+            }
+            Msg::NavTab(files) => self.nav_tab_files = files,
+            Msg::NarrowPane(preview) => {
+                self.narrow_preview = preview;
+                self.record("ui.narrowPane", json!({ "preview": preview }));
+            }
+            Msg::PageStep(step) => {
+                let total = self.preview.display.as_ref().map_or(0, |d| d.pages.len() as u32);
+                let from = self.page_index;
+                let page = (from as i32 + step).clamp(1, total.max(1) as i32) as u32;
+                self.page_index = page;
+                self.reveal(page, 0.0);
+                self.record("page.step", json!({ "step": step, "page": page, "from": from, "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
+            }
             Msg::ToPage => self.jump_to_page(),
             Msg::ToSource => {
                 if let Some(index) = self.selected {
@@ -1255,6 +1545,21 @@ impl Default for App {
             viewport_w: 0.0,
             pointer: None,
             selected: None,
+            caret_block: None,
+            caret_heading: None,
+            range_query: None,
+            range_doc_revision: None,
+            range_display_revision: None,
+            page_index: 1,
+            viewport_h: 0.0,
+            workspace_layout: false,
+            nav_open: true,
+            nav_tab_files: false,
+            was_narrow: false,
+            narrow_preview: false,
+            editor_follow: None,
+            editor_step: None,
+            editor_offset: None,
             layout_open: false,
             diagnostics_open: false,
             find_open: false,
@@ -1287,5 +1592,9 @@ pub fn main() -> auto_ui_runtime::ui::AppResult<()> {
     }
     auto_lang_core::set_ui_host_install_hook(auto_ui_runtime::install_ui_host_capabilities);
     auto_ui_runtime::install_ui_host_capabilities();
+    // 组件入口不会自动桥接主题：工作台与编辑器都用浅色。
+    style::theme::set_dark_mode(false);
+    style::theme::set_accent_name("emerald");
+    code_editor::set_theme_source(false, "emerald");
     auto_ui_runtime::ui::iced::run_app_with_title::<App>(Some("AutoPub"))
 }

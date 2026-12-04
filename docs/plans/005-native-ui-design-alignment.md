@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-005
-status: drafting
+status: executing
 feature_name: native-ui-design-alignment
 author: [codex]
 created_at: 2026-12-04T03:25:18Z
 updated_at: 2026-12-04T03:34:10Z
 plan_revision: 2
-current_step: 0
+current_step: 2
 total_steps: 6
 depends_on: [PLAN-001, PLAN-002, PLAN-003, PLAN-004]
 affects: [auto-pub]
@@ -113,9 +113,9 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 有原生 TODO 工具时，开工前将以下任务 ID 登记到当前工作会话。拟用独立工作树 `D:/autostack/auto-pub-plan-005` 和分支 `plan/005-native-ui-design-alignment`。T-01 先核对 001～004 的实现基线是否已包含在该工作树，记录确切提交或可重现的源码快照，保护当前本地文件。
 
-- [ ] T-01 确认实现基线和原生控件能力
+- [x] T-01 确认实现基线和原生控件能力
   - owner_stage 为 work，可先执行。核实 AutoUI 的弹窗焦点、编辑器浅色主题、动态视口和原生对话框；`code_editor_cursor` 已证实只返回光标和选中字节数，需确认能读取真实选区端点并显示经校验的源范围。通过 `preview.rs`、`tools/session-host.mjs` 和既有会话回放核对诊断、缩略图、资源身份及出版检查信号。把可用能力、降级表示和需独立处理的上游缺口记入拟新增的 `docs/plans/evidence/005-results.md`。对应 AC-01～04。
-- [ ] T-02 改造写作工作台和页面视口
+- [x] T-02 改造写作工作台和页面视口
   - owner_stage 为 work，依赖 T-01。修改 `app_view.rs`、`app.rs` 与相关几何和锚点接线。在 `app_script.rs` 补单块双向高亮回放，完成 V-01、V-05，记录实际视口、范围及出现号。G-01 修复接入前使用现有 Windows 滚动兼容路径，实测定位和高亮。对应 AC-01。
 - [ ] T-03 接通单窗版式工作区
   - owner_stage 为 work，依赖 T-02。复用 `presets.rs` 校验和保存路径，更新方案控件及排版提交，按 V-02 核对源稿、页宽或栏结构和重开的方案文件。对应 AC-02。
@@ -131,6 +131,10 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 2026-12-04 草案交接。stage 为 new，计划为 PLAN-005 r1，outcome 为 pass（计划文档就绪），next 为 work 的 T-01。已定义 T-01～T-06 与 AC-01～AC-05，原生 UI 改造及取证待执行。
 
 2026-12-04 范围决策。stage 为 new，计划为 PLAN-005 r2，outcome 为 pass（计划文档就绪），next 为 work 的 T-01。T-01、T-02 和 T-06 补充单块联动，修改 AC-01 和 SD-01，新增 V-05；专用语法高亮及 G-01～G-03 的上游处理按 §4 决定执行。
+
+2026-12-04 T-01 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-02。基线为 `main` 的 `abeec3c` + `e429617`，工作树 `D:/autostack/auto-pub-plan-005`。核对结果见 [005 结果](evidence/005-results.md)：弹窗和浅色主题可用；`code_editor` 读不到选区两端，也不能设置选区或高亮任意范围（新缺口 G-04）；页面锚点没有范围尺寸（O-06）。双向联动按光标所在块降级实现，V-05 的选区部分保持待完成。
+
+2026-12-04 T-02 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-03。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`。V-01 12 项、V-05 的 5 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §7；正文选区驱动的标记和跨块选区因 G-04 保持待完成，125% / 150% DPI 未测。
 
 ## 10. 待澄清事项
 

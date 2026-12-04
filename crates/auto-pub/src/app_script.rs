@@ -6,6 +6,23 @@
 
 use super::*;
 
+/// 工作台几何（逻辑像素），取自界面在 `poll` 里登记的栏宽。
+fn geometry(shared: &Arc<Mutex<Shared>>) -> (f32, f32, f32) {
+    get(shared, |s| s.geometry.map(|(_, nav, editor, preview_x, _)| (nav, editor, preview_x))).unwrap_or((0.0, 470.0, 470.0))
+}
+
+fn editor_x(shared: &Arc<Mutex<Shared>>) -> f32 {
+    geometry(shared).0
+}
+
+fn editor_w(shared: &Arc<Mutex<Shared>>) -> f32 {
+    geometry(shared).1
+}
+
+fn preview_x(shared: &Arc<Mutex<Shared>>) -> f32 {
+    geometry(shared).2
+}
+
 fn get<T: Clone>(shared: &Arc<Mutex<Shared>>, f: impl Fn(&Shared) -> T) -> T {
     shared.lock().map(|s| f(&s)).unwrap_or_else(|e| f(&e.into_inner()))
 }
@@ -173,6 +190,9 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "scroll" => stage_scroll(&ctx),
         "pointer" => stage_pointer(&ctx),
         "memory" => stage_memory(&ctx),
+        "v01" => stage_v01(&ctx),
+        "v05" => stage_v05(&ctx),
+        "caret" => stage_caret(&ctx),
         _ => stage_main(&ctx),
     }
 }
@@ -283,7 +303,7 @@ fn stage_main(ctx: &Ctx) {
 
     // 真实按键：点进编辑器，键入两个字符，撤销两次，重做两次。
     let (cw, ch) = get(&ctx.shared, |s| s.client);
-    wininput::post_click(hwnd, ((LEFT_W + 220.0) * scale) as i32, ((ch as f32 / scale - 160.0) * scale) as i32);
+    wininput::post_click(hwnd, ((editor_x(&ctx.shared) + editor_w(&ctx.shared) / 2.0) * scale) as i32, ((ch as f32 / scale - 160.0) * scale) as i32);
     std::thread::sleep(Duration::from_millis(800));
     let len0 = get(&ctx.shared, |s| s.editor_text.chars().count());
     for vk in [0x41u16, 0x42] {
@@ -518,7 +538,7 @@ fn stage_main(ctx: &Ctx) {
             }
         };
         // 初值按已知布局估算；再用读回的页内 pt 反推页面视口原点，修正后复核。
-        let (guess_x, guess_y) = (LEFT_W + EDITOR_W + 40.0 + px, 24.0 + (page - 1) as f32 * (page_h + PAGE_GAP) + py - scroll);
+        let (guess_x, guess_y) = (preview_x(&ctx.shared) + 40.0 + px, 24.0 + (page - 1) as f32 * (page_h + PAGE_GAP) + py - scroll);
         let (mut cx, mut cy) = ((guess_x * scale) as i32, (guess_y * scale) as i32);
         let mut aimed = None;
         let mut trace = Vec::new();
@@ -866,7 +886,7 @@ fn stage_scroll(ctx: &Ctx) {
         if index == 2 {
             // 点进编辑器并键入，模拟用户正在编辑时的定位。
             let (_, ch) = get(&ctx.shared, |s| s.client);
-            wininput::post_click(hwnd, ((LEFT_W + 220.0) * scale) as i32, ((ch as f32 / scale - 160.0) * scale) as i32);
+            wininput::post_click(hwnd, ((editor_x(&ctx.shared) + editor_w(&ctx.shared) / 2.0) * scale) as i32, ((ch as f32 / scale - 160.0) * scale) as i32);
             std::thread::sleep(Duration::from_millis(800));
             wininput::post_key(hwnd, 0x41, false);
             std::thread::sleep(Duration::from_millis(500));
@@ -966,4 +986,340 @@ fn stage_memory(ctx: &Ctx) {
 fn flag_path() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
     args.iter().position(|a| a == "--file").and_then(|i| args.get(i + 1)).map(|p| PathBuf::from(p))
+}
+
+/// 把样稿复制到 `<out>/paper` 并打开，等待大纲与页图就绪。返回 (hwnd, scale)。
+fn open_sample(ctx: &Ctx) -> Option<(isize, f32)> {
+    let samples = sample_dir();
+    let paper_dir = ctx.out.join("paper");
+    let _ = std::fs::create_dir_all(paper_dir.join("assets"));
+    let paper = paper_dir.join("paper.ad");
+    if std::fs::copy(samples.join("paper.ad"), &paper).is_err() {
+        ctx.abort("sample not found");
+        return None;
+    }
+    let _ = std::fs::copy(samples.join("assets/fusion.svg"), paper_dir.join("assets/fusion.svg"));
+    if !ctx.open(&paper) || !ctx.wait_outline() || !ctx.wait_loaded(60_000) {
+        ctx.abort("open failed");
+        return None;
+    }
+    let hwnd = get(&ctx.shared, |s| s.hwnd.unwrap());
+    wininput::post_set_focus(hwnd);
+    Some((hwnd, get(&ctx.shared, |s| s.dpi) as f32 / 96.0))
+}
+
+/// 把客户区调到 `w` × `h` 逻辑像素，并等界面登记新的窗口宽度。
+fn resize(ctx: &Ctx, hwnd: isize, scale: f32, w: f32, h: f32) -> Value {
+    let _ = wininput::set_client_size(hwnd, (w * scale) as i32, (h * scale) as i32);
+    wait(&ctx.shared, |s| (s.state["ui"]["windowW"].as_f64().unwrap_or(0.0) - w as f64).abs() < 2.0, 10_000);
+    std::thread::sleep(Duration::from_millis(900));
+    let ui = get(&ctx.shared, |s| s.state["ui"].clone());
+    let client = get(&ctx.shared, |s| s.client);
+    ctx.log("ui.resize", json!({ "requested": [w, h], "clientPhysical": client, "ui": ui.clone(), "displayRevision": get(&ctx.shared, |s| s.state["layoutRevision"].clone()) }));
+    ui
+}
+
+/// 等一次定位结束：先等滚轮闭环登记目标，再等它到达。
+fn scroll_done(ctx: &Ctx) {
+    wait(&ctx.shared, |s| s.state["scroll"]["target"].is_null(), 15_000);
+    std::thread::sleep(Duration::from_millis(400));
+}
+
+/// 翻一页并等定位结束。
+fn page_step(ctx: &Ctx, step: i32) {
+    let before = count(&ctx.shared, "page.step");
+    ctx.command(Cmd::PageStep(step));
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "page.step").count() > before, 8000);
+    wait(&ctx.shared, |s| s.state["scroll"]["target"].is_null(), 15_000);
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// 等编辑器把光标滚进可见区域：出现本次的到达记录，或超时。
+fn editor_follow_done(ctx: &Ctx, before: usize) -> Option<Value> {
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "editor.scroll.reached" || e["kind"] == "editor.scroll.failed").count() > before || s.state["ui"]["editorFollow"] == json!(false), 15_000);
+    std::thread::sleep(Duration::from_millis(300));
+    let reached = s_events_after(ctx, "editor.scroll.reached", before).pop();
+    reached.or_else(|| last(&ctx.shared, "editor.scroll.failed"))
+}
+
+fn s_events_after(ctx: &Ctx, kind: &str, before: usize) -> Vec<Value> {
+    let all = get(&ctx.shared, |s| s.events.iter().filter(|e| e["kind"] == kind).cloned().collect::<Vec<_>>());
+    all.get(before..).unwrap_or(&[]).to_vec()
+}
+
+fn page_tags(ctx: &Ctx) -> Vec<(u32, String)> {
+    get(&ctx.shared, |s| s.page_tags.clone())
+}
+
+/// V-01：写作工作台在宽、窄窗口下的导航、页码、缩放、适合宽度与键盘回跳。
+fn stage_v01(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    let mut checks = Vec::new();
+
+    let wide = resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let three_panes = wide["navW"].as_f64().unwrap_or(0.0) > 0.0 && wide["editorW"].as_f64().unwrap_or(0.0) > 0.0 && wide["previewW"].as_f64().unwrap_or(0.0) > 0.0;
+    let wide_narrow = wide["narrow"].as_bool().unwrap_or(true);
+    checks.push(json!({ "check": "宽窗口三栏", "pass": three_panes && !wide_narrow, "ui": wide }));
+    ctx.shot("v01-01-wide.png");
+
+    // 大纲 → 源稿：光标到标题行，导航里高亮当前项。
+    let headings = get(&ctx.shared, |s| s.state["outline"]["headings"].as_array().cloned().unwrap_or_default());
+    let Some(index) = headings.iter().position(|h| h["id"] == "sec-method") else { ctx.abort("no sec-method"); return };
+    let line = headings[index]["line"].as_u64().unwrap_or_default();
+    ctx.command(Cmd::OutlinePick(index));
+    let outline_ok = wait(&ctx.shared, |s| s.cursor.map(|(l, _, _)| l as u64 == line) == Some(true) && s.state["caretHeading"]["id"] == "sec-method", 8000);
+    checks.push(json!({ "check": "大纲选中对应源块", "pass": outline_ok, "line0": line, "cursor": get(&ctx.shared, |s| s.cursor), "caretHeading": get(&ctx.shared, |s| s.state["caretHeading"].clone()) }));
+    scroll_done(ctx);
+    ctx.shot("v01-02-outline.png");
+
+    // 页码：下一页、上一页。
+    let rev_before = ctx.layout_revision();
+    let tags_before = page_tags(ctx);
+    let total = page_tags(ctx).len().max(1) as u64;
+    let start_page = get(&ctx.shared, |s| s.state["ui"]["pageIndex"].as_u64().unwrap_or(1)).clamp(1, total);
+    page_step(ctx, 1);
+    let page_after_next = get(&ctx.shared, |s| s.state["ui"]["pageIndex"].as_u64().unwrap_or(0));
+    ctx.shot("v01-03-page-next.png");
+    page_step(ctx, -1);
+    let page_after_prev = get(&ctx.shared, |s| s.state["ui"]["pageIndex"].as_u64().unwrap_or(0));
+    let last_step = last(&ctx.shared, "page.step");
+    let last_reached = last(&ctx.shared, "scroll.reached");
+    checks.push(json!({ "check": "页码翻页", "pass": page_after_next == (start_page + 1).min(total as u64) && page_after_prev == start_page && last_reached.is_some(), "start": start_page, "afterNext": page_after_next, "afterPrev": page_after_prev, "lastStep": last_step, "reached": last_reached,
+        "scroll": get(&ctx.shared, |s| s.state["scroll"].clone()) }));
+
+    // 缩放与适合宽度：不触发排版，页图不变。
+    ctx.command(Cmd::Zoom(1.3));
+    std::thread::sleep(Duration::from_millis(700));
+    let zoom_13 = get(&ctx.shared, |s| json!({ "zoom": s.state["zoom"], "displayRevision": s.state["layoutRevision"] }));
+    ctx.shot("v01-04-zoom.png");
+    ctx.command(Cmd::FitWidth);
+    std::thread::sleep(Duration::from_millis(900));
+    let fit = get(&ctx.shared, |s| json!({ "zoom": s.state["zoom"], "previewW": s.state["ui"]["previewW"] }));
+    let page_w = get(&ctx.shared, |s| s.state["scroll"]["viewport"].clone());
+    ctx.shot("v01-05-fit-width.png");
+    let same = rev_before == ctx.layout_revision() && tags_before == page_tags(ctx);
+    checks.push(json!({ "check": "缩放与适合宽度不重排", "pass": same && (zoom_13["zoom"].as_f64().unwrap_or(0.0) - 1.3).abs() < 0.01 && (fit["zoom"].as_f64().unwrap_or(9.0) - 1.0).abs() > 0.01, "zoom": zoom_13, "fit": fit, "viewport": page_w, "layoutRevisionBefore": rev_before, "layoutRevisionAfter": ctx.layout_revision() }));
+    ctx.command(Cmd::Zoom(1.0));
+
+    // 键盘：源稿 → 页面 → 源稿。
+    let time_index = headings.iter().position(|h| h["id"] == "sec-time").unwrap_or(0);
+    ctx.command(Cmd::OutlinePick(time_index));
+    std::thread::sleep(Duration::from_millis(500));
+    let time_line = headings[time_index]["line"].as_u64().unwrap_or(0) as usize;
+    ctx.command(Cmd::SetCursor(time_line as usize + 1, 0));
+    let before = count(&ctx.shared, "jump.page");
+    wininput::post_ctrl_key(hwnd, 0x42);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "jump.page").count() > before, 8000);
+    scroll_done(ctx);
+    let jump_page = last(&ctx.shared, "jump.page");
+    let reached = last(&ctx.shared, "scroll.reached");
+    let before = count(&ctx.shared, "jump.source");
+    wininput::post_ctrl_key(hwnd, 0x47);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "jump.source").count() > before, 8000);
+    let jump_source = last(&ctx.shared, "jump.source");
+    checks.push(json!({ "check": "Ctrl+B 到页面并滚到可见", "pass": jump_page.as_ref().map(|j| j["node"] == "sec-time").unwrap_or(false) && reached.as_ref().map(|r| r["error"].as_f64().unwrap_or(99.0).abs() <= 2.5).unwrap_or(false), "jump": jump_page, "reached": reached }));
+    checks.push(json!({ "check": "Ctrl+G 回到源稿", "pass": jump_source.as_ref().map(|j| j["consistent"] == true && j["range"]["highlight"] == true).unwrap_or(false), "jump": jump_source }));
+    ctx.shot("v01-06-keyboard-source.png");
+    let before = count(&ctx.shared, "select.keyboard");
+    wininput::post_ctrl_key(hwnd, 0x4A);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "select.keyboard").count() > before, 8000);
+    scroll_done(ctx);
+    let next_block = last(&ctx.shared, "select.keyboard");
+    checks.push(json!({ "check": "Ctrl+J 下一块", "pass": next_block.is_some(), "select": next_block }));
+
+    // 导航折叠、文件页签、版式工作区。
+    ctx.command(Cmd::NavToggle);
+    wait(&ctx.shared, |s| s.state["ui"]["navOpen"] == json!(false), 5000);
+    std::thread::sleep(Duration::from_millis(500));
+    let collapsed = get(&ctx.shared, |s| s.state["ui"].clone());
+    ctx.shot("v01-07-nav-collapsed.png");
+    ctx.command(Cmd::NavToggle);
+    wait(&ctx.shared, |s| s.state["ui"]["navOpen"] == json!(true), 5000);
+    ctx.command(Cmd::NavTab(true));
+    std::thread::sleep(Duration::from_millis(600));
+    ctx.shot("v01-08-nav-files.png");
+    ctx.command(Cmd::NavTab(false));
+    checks.push(json!({ "check": "导航可折叠", "pass": collapsed["navW"].as_f64() == Some(0.0) && collapsed["editorW"].as_f64().unwrap_or(0.0) > wide["editorW"].as_f64().unwrap_or(f64::MAX) }));
+    ctx.command(Cmd::Workspace(true));
+    std::thread::sleep(Duration::from_millis(700));
+    let layout_ws = get(&ctx.shared, |s| s.state["ui"]["workspace"].clone());
+    ctx.shot("v01-09-layout-workspace.png");
+    ctx.command(Cmd::Workspace(false));
+    std::thread::sleep(Duration::from_millis(400));
+    checks.push(json!({ "check": "写作/版式切换", "pass": layout_ws == "layout" && get(&ctx.shared, |s| s.state["ui"]["workspace"].clone()) == "writing" }));
+
+    // 窄窗口：导航折叠，正文与预览一次显示一个，切换控件可达。
+    let narrow = resize(ctx, hwnd, scale, 860.0, 900.0);
+    let only_editor = narrow["editorW"].as_f64().unwrap_or(0.0) > 0.0 && narrow["previewW"].as_f64() == Some(0.0);
+    let nav_hidden = narrow["navW"].as_f64() == Some(0.0);
+    checks.push(json!({ "check": "窄窗口折叠导航并只显示正文", "pass": narrow["narrow"] == true && nav_hidden && only_editor, "ui": narrow }));
+    ctx.shot("v01-10-narrow-editor.png");
+    ctx.command(Cmd::NarrowPane(true));
+    wait(&ctx.shared, |s| s.state["ui"]["narrowPreview"] == json!(true), 5000);
+    std::thread::sleep(Duration::from_millis(900));
+    let preview_only = get(&ctx.shared, |s| json!({ "editorW": s.state["ui"]["editorW"], "previewW": s.state["ui"]["previewW"] }));
+    checks.push(json!({ "check": "窄窗口切换到预览", "pass": preview_only["previewW"].as_f64().unwrap_or(0.0) > 0.0 && preview_only["editorW"].as_f64() == Some(0.0), "ui": preview_only }));
+    ctx.shot("v01-11-narrow-preview.png");
+    ctx.command(Cmd::NavToggle);
+    std::thread::sleep(Duration::from_millis(700));
+    let nav_in_narrow = get(&ctx.shared, |s| s.state["ui"].clone());
+    ctx.shot("v01-12-narrow-nav.png");
+    checks.push(json!({ "check": "窄窗口可展开导航", "pass": nav_in_narrow["navW"].as_f64().unwrap_or(0.0) > 0.0 && nav_in_narrow["previewW"].as_f64().unwrap_or(0.0) > 0.0 }));
+    // 放回宽窗口，布局恢复三栏。
+    ctx.command(Cmd::NarrowPane(false));
+    let back = resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    checks.push(json!({ "check": "放回宽窗口恢复三栏", "pass": back["navW"].as_f64().unwrap_or(0.0) > 0.0 && back["editorW"].as_f64().unwrap_or(0.0) > 0.0 && back["previewW"].as_f64().unwrap_or(0.0) > 0.0 }));
+    ctx.shot("v01-13-wide-again.png");
+
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("v01.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi), "docRevision": get(&ctx.shared, |s| s.state["docRevision"].clone()) }));
+    ctx.command(Cmd::Exit);
+}
+
+/// V-05：单块双向联动。编辑器读不到选区两端（G-04），源稿一侧按光标所在块验证。
+fn stage_v05(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let mut checks = Vec::new();
+    let source = get(&ctx.shared, |s| s.editor_text.clone());
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+
+    // 光标所在块 → 页面标记。
+    let headings = get(&ctx.shared, |s| s.state["outline"]["headings"].as_array().cloned().unwrap_or_default());
+    let time_index = headings.iter().position(|h| h["id"] == "sec-time").unwrap_or(0);
+    let time_line = headings[time_index]["line"].as_u64().unwrap_or(0) as usize;
+    let before = count(&ctx.shared, "link.block");
+    ctx.command(Cmd::SetCursor(time_line + 1, 4));
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "link.block").count() > before, 8000);
+    let block = last(&ctx.shared, "link.block");
+    let ui = get(&ctx.shared, |s| s.state["ui"].clone());
+    checks.push(json!({ "check": "光标所在块标记页面", "pass": block.as_ref().map(|b| b["cleared"] == false && b["page"].as_u64().is_some()).unwrap_or(false) && ui["caretMarkerShown"] == true, "block": block, "ui": ui }));
+    ctx.shot("v05-01-caret-block.png");
+
+    // Ctrl+B 把标记滚到可见。
+    let before = count(&ctx.shared, "jump.page");
+    wininput::post_ctrl_key(hwnd, 0x42);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "jump.page").count() > before, 8000);
+    scroll_done(ctx);
+    let reached = last(&ctx.shared, "scroll.reached");
+    let jump_page = last(&ctx.shared, "jump.page");
+    checks.push(json!({ "check": "Ctrl+B 滚到标记所在页", "pass": jump_page.as_ref().zip(block.as_ref()).map(|(j, b)| j["key"] == b["key"]).unwrap_or(false) && reached.is_some(), "jump": jump_page, "reached": reached }));
+    ctx.shot("v05-02-caret-block-visible.png");
+
+    // 同一块的两次出现：分别点击，各映射到自己的源范围。
+    let origins = get(&ctx.shared, |s| s.state["origins"].as_array().cloned().unwrap_or_default());
+    let mut by_node: std::collections::BTreeMap<String, Vec<Value>> = Default::default();
+    for o in &origins {
+        by_node.entry(o["node"].as_str().unwrap_or("").to_string()).or_default().push(o.clone());
+    }
+    let Some((node, _)) = by_node.iter().find(|(n, v)| v.len() >= 2 && n.starts_with("block-")) else { ctx.abort("no repeated block"); return };
+    let _ = node;
+    let occurrences: Vec<Value> = origins.iter().filter(|o| o["node"] == *node).cloned().collect();
+    let mut clicks = Vec::new();
+    for (n, o) in occurrences.iter().take(2).enumerate() {
+        let (page, x, y) = (o["page"].as_u64().unwrap_or(1) as u32, o["x"].as_f64().unwrap_or(0.0) as f32 + 8.0, o["y"].as_f64().unwrap_or(0.0) as f32 + 6.0);
+        ctx.command(Cmd::Reveal(page, y));
+        scroll_done(ctx);
+        let before = count(&ctx.shared, "jump.source");
+        let reached_before = count(&ctx.shared, "editor.scroll.reached");
+        ctx.command(Cmd::PageClick(page, x, y));
+        wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "jump.source").count() > before, 8000);
+        std::thread::sleep(Duration::from_millis(500));
+        let reached = editor_follow_done(ctx, reached_before);
+        let jump = last(&ctx.shared, "jump.source");
+        let hit = last(&ctx.shared, "hit");
+        let cursor = get(&ctx.shared, |s| s.cursor);
+        let ui = get(&ctx.shared, |s| s.state["ui"].clone());
+        let line0 = jump.as_ref().and_then(|j| j["line0"].as_u64()).unwrap_or(usize::MAX as u64) as usize;
+        let first_line = lines.get(line0).map(|l| l.trim().to_string()).unwrap_or_default();
+        let range = jump.as_ref().map(|j| j["range"].clone());
+        let on_line = range.as_ref().and_then(|r| r["firstLine"].as_str()).map(|f| !f.is_empty() && first_line.starts_with(f)).unwrap_or(false);
+        clicks.push(json!({ "n": n, "clicked": o, "hit": hit, "jump": jump, "cursor": cursor, "highlighted": ui["rangeHighlight"], "query": ui["query"], "editorScroll": reached, "caretY": ui["caretY"],
+            "pass": reached.as_ref().map(|r| r["kind"] != "editor.scroll.failed").unwrap_or(false) && hit.as_ref().map(|h| h["occurrence"] == o["occurrence"]).unwrap_or(false) && jump.as_ref().map(|j| j["consistent"] == true && j["occurrence"] == o["occurrence"]).unwrap_or(false)
+                && cursor.map(|(l, _, _)| l) == Some(line0) && ui["rangeHighlight"] == true && on_line }));
+        ctx.shot(&format!("v05-03-click-{}.png", n + 1));
+    }
+    // 同一块的两次页面出现各有自己的键和页内位置，点各自的那次都回到该块的源范围。
+    let distinct = clicks.len() == 2 && clicks[0]["hit"]["key"] != clicks[1]["hit"]["key"] && clicks[0]["hit"]["anchorPt"] != clicks[1]["hit"]["anchorPt"];
+    let same_block = clicks.len() == 2 && clicks[0]["jump"]["sourceStart"] == clicks[1]["jump"]["sourceStart"];
+    checks.push(json!({ "check": "两次出现各自映射到自己的源范围", "sameSourceBlock": same_block, "pass": distinct && clicks.iter().all(|c| c["pass"] == true), "node": node, "clicks": clicks }));
+
+    // 排版版本失效：改掉已点击块里的文字，旧页还在时联动清除；新版出来后按新页面再点恢复。
+    let clicked_line = clicks[1]["jump"]["line0"].as_u64().unwrap_or(0) as usize;
+    let mut changed = source.clone();
+    let old_line = lines.get(clicked_line).map(|l| l.to_string()).unwrap_or_default();
+    let new_line = format!("改过的段落。{}", old_line.trim_end());
+    changed = changed.replacen(old_line.trim_end(), &new_line, 1);
+    let before = count(&ctx.shared, "link.cleared");
+    let doc_before = get(&ctx.shared, |s| s.state["docRevision"].as_u64().unwrap_or(0));
+    let rev = ctx.layout_revision();
+    ctx.command(Cmd::SetText(changed));
+    let mut stale_seen = None;
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(30) {
+        let s = get(&ctx.shared, |s| (s.state["displayIsCurrent"].clone(), s.state["status"].clone(), s.state["ui"].clone(), s.state["docRevision"].as_u64().unwrap_or(0)));
+        if s.3 > doc_before && s.0 == json!(false) {
+            stale_seen = Some(json!({ "status": s.1, "ui": s.2 }));
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let cleared = wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "link.cleared").count() > before, 15_000);
+    let cleared_event = last(&ctx.shared, "link.cleared");
+    ctx.shot("v05-04-stale-cleared.png");
+    ctx.wait_settled_after(rev, 180_000);
+    ctx.wait_loaded(60_000);
+    let after = get(&ctx.shared, |s| json!({ "displayIsCurrent": s.state["displayIsCurrent"], "ui": s.state["ui"], "layoutRevision": s.state["layoutRevision"] }));
+    checks.push(json!({ "check": "版本失效时清除联动", "pass": cleared && stale_seen.as_ref().map(|s| s["ui"]["rangeHighlight"] == false && s["ui"]["caretMarkerShown"] == false).unwrap_or(false)
+        && after["ui"]["rangeHighlight"] == false && after["displayIsCurrent"] == true, "stale": stale_seen, "cleared": cleared_event, "after": after }));
+
+    // 新版有效页面再点同一块：恢复联动，光标落在改过的行。
+    let origins = get(&ctx.shared, |s| s.state["origins"].as_array().cloned().unwrap_or_default());
+    let target = origins.iter().find(|o| o["occurrence"] == clicks[1]["clicked"]["occurrence"]).cloned();
+    let mut again = json!(null);
+    if let Some(o) = target {
+        let (page, x, y) = (o["page"].as_u64().unwrap_or(1) as u32, o["x"].as_f64().unwrap_or(0.0) as f32 + 8.0, o["y"].as_f64().unwrap_or(0.0) as f32 + 6.0);
+        let before = count(&ctx.shared, "jump.source");
+        ctx.command(Cmd::PageClick(page, x, y));
+        wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "jump.source").count() > before, 8000);
+        std::thread::sleep(Duration::from_millis(400));
+        let jump = last(&ctx.shared, "jump.source");
+        again = json!({ "jump": jump, "ui": get(&ctx.shared, |s| s.state["ui"].clone()) });
+    }
+    checks.push(json!({ "check": "新版页面恢复联动", "pass": again["jump"]["consistent"] == true && again["ui"]["rangeHighlight"] == true && again["jump"]["range"]["firstLine"].as_str().is_some_and(|f| f.starts_with("改过的段落")), "again": again }));
+    ctx.shot("v05-05-restored.png");
+
+    // 文字选区与跨块选区：编辑器没有选区两端接口（G-04），保持待完成。
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("v05.done", json!({ "pass": pass, "checks": checks, "pending": "正反向选区、跨块选区（G-04：读不到选区两端）", "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.command(Cmd::Exit);
+}
+
+/// 调试：编辑器光标矩形的读数与滚轮对编辑器滚动的作用。
+fn stage_caret(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    let snapshot = |tag: &str| -> Value {
+        let (rect, offset_y) = code_editor::code_editor_with(EDITOR_KEY, |core| (core.caret_rect().map(|r| (r.x, r.y, r.w, r.h)), core.caret_offset_y())).unwrap_or((None, None));
+        json!({ "tag": tag, "cursor": get(&ctx.shared, |s| s.cursor), "caretRect": rect, "caretOffsetY": offset_y, "editorFollow": get(&ctx.shared, |s| s.state["ui"]["editorFollow"].clone()) })
+    };
+    for line in [92usize, 40, 5] {
+        ctx.command(Cmd::SetCursor(line, 0));
+        std::thread::sleep(Duration::from_millis(1500));
+        ctx.log("caret.probe", snapshot(&format!("set {line}")));
+    }
+    let (_, editor_w, _) = geometry(&ctx.shared);
+    let h = get(&ctx.shared, |s| s.client.1) as f32 / scale;
+    let steps = count(&ctx.shared, "editor.scroll.step");
+    let _ = steps;
+    let _ = wininput::post_mouse_move(hwnd, ((editor_w / 2.0) * scale) as i32, ((h / 2.0) * scale) as i32);
+    std::thread::sleep(Duration::from_millis(200));
+    wininput::post_wheel(hwnd, -600);
+    std::thread::sleep(Duration::from_millis(1500));
+    ctx.log("caret.probe", snapshot("wheel down 600 at editor centre"));
+    ctx.shot("caret-1.png");
+    wininput::post_wheel(hwnd, -1200);
+    std::thread::sleep(Duration::from_millis(1500));
+    ctx.log("caret.probe", snapshot("wheel down 1200"));
+    ctx.shot("caret-2.png");
+    ctx.command(Cmd::Exit);
 }

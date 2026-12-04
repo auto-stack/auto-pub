@@ -1,41 +1,124 @@
-//! 应用视图：左栏（文件操作、提示、导出面板、版式方案、诊断、大纲）、
-//! 中栏（编辑器）与右侧页面视口。视图只读 `App` 状态。
+//! 应用视图：顶栏、写作工作台（导航栏、编辑栏、页面视口）、版式工作区与状态栏。
+//! 视图只读 `App` 状态；各栏宽度取自 [`App::geometry`]，与点击映射和滚轮投递共用。
 
 use super::*;
 use auto_ui_runtime::ui::code_editor;
 
+const PRIMARY: &str = "bg-[#0b6b4f] text-white rounded-md px-4 py-1.5 text-sm hover:bg-[#0a5a43]";
+const TAB_ON: &str = "bg-[#0b6b4f] text-white rounded-md px-5 py-1.5 text-sm";
+const TAB_OFF: &str = "text-neutral-800 rounded-md px-5 py-1.5 text-sm hover:bg-black/5";
+const TOOL: &str = "text-neutral-800 rounded-md px-2 py-1 text-sm hover:bg-black/5";
+const TOOL_ON: &str = "bg-[#dcebe3] text-neutral-900 rounded-md px-2 py-1 text-sm";
+const ROW_ON: &str = "w-full text-left px-3 py-1.5 text-sm rounded-md bg-[#dcebe3]";
+const ROW: &str = "w-full text-left px-3 py-1.5 text-sm rounded-md hover:bg-black/5";
+const BORDER: &str = "border-neutral-300";
+
+/// 占满行内剩余宽度的空白。
+fn fill() -> View<Msg> {
+    View::col().style("flex-1 h-0").build()
+}
+
+fn tab(label: &str, on: bool, msg: Msg) -> View<Msg> {
+    View::button_styled(label.to_string(), msg, if on { TAB_ON } else { TAB_OFF })
+}
+
+fn tool(label: &str, on: bool, msg: Msg) -> View<Msg> {
+    View::button_styled(label.to_string(), msg, if on { TOOL_ON } else { TOOL })
+}
+
 impl App {
     pub(crate) fn app_view(&self) -> View<Msg> {
-        let left = View::col()
-            .style(&format!("w-[{LEFT_W:.0}px] shrink-0 h-full gap-2 p-3 border-r text-neutral-900"))
-            .child(text("AutoPub", "text-sm font-bold text-neutral-900"))
-            .child(text(self.title_line(), "text-xs text-neutral-800"))
-            .child(
-                View::row().spacing(6).child(btn("打开…", Msg::OpenDialog)).child(btn("新建", Msg::New)).child(btn("保存", Msg::Save)).child(btn("另存…", Msg::SaveAsDialog)).build(),
-            )
-            .child(View::row().spacing(6).child(btn("方案", Msg::LayoutToggle)).child(btn("诊断", Msg::DiagToggle)).child(btn("导出 PDF…", Msg::ExportStart)).build())
-            .child(text(format!("保存：{}", self.save_status()), "text-xs text-neutral-800"))
-            .child(text(format!("排版：{}", self.layout_status()), "text-xs text-neutral-800"))
-            .children(self.notice_views())
-            .children(self.export_views())
-            .children(self.layout_panel())
-            .children(self.diagnostics_panel())
-            .child(text("大纲", "text-xs font-bold text-neutral-800 mt-2"))
-            .child(self.outline_view())
-            .build();
+        let geometry = self.geometry();
+        let body = if self.workspace_layout { self.layout_view(geometry) } else { self.writing_view(geometry) };
+        View::col()
+            .style("h-full gap-0 bg-[#f4f3ec] text-neutral-900")
+            .child(self.top_bar())
+            .child(body)
+            .child(self.status_bar())
+            .build()
+    }
 
-        let editor = View::col()
-            .style(&format!("w-[{EDITOR_W:.0}px] shrink-0 h-full gap-1 min-h-0"))
+    fn top_bar(&self) -> View<Msg> {
+        let layout = self.workspace_layout;
+        View::col()
+            .style(&format!("shrink-0 gap-0 border-b {BORDER}"))
             .child(
                 View::row()
-                    .spacing(6)
-                    .style("items-center")
-                    .child(btn("−", Msg::Zoom(0.8)))
-                    .child(btn("+", Msg::Zoom(1.25)))
-                    .child(btn("适合宽度", Msg::FitWidth))
-                    .child(btn("100%", Msg::Actual))
-                    .child(text(format!("{:.0}%", self.zoom * 100.0), "text-xs text-neutral-800"))
+                    .spacing(8)
+                    .style("items-center px-3 py-2")
+                    .child(text("▦ AutoPub", "text-sm font-bold text-neutral-800"))
+                    .child(text(format!("— {}", self.title_line()), "text-sm text-neutral-600"))
+                    .child(fill())
+                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, PRIMARY))
                     .build(),
+            )
+            .child(
+                View::row().spacing(4).style("px-3 py-2").child(tab("写作", !layout, Msg::Workspace(false))).child(tab("版式", layout, Msg::Workspace(true))).build(),
+            )
+            .build()
+    }
+
+    /// 写作工作台：导航栏、编辑栏与页面视口。窄窗口一次只显示正文或预览。
+    fn writing_view(&self, geometry: Geometry) -> View<Msg> {
+        let mut row = View::row().style("flex-1 min-h-0 w-full");
+        if geometry.nav_w > 0.0 {
+            row = row.child(self.nav_column(geometry));
+        }
+        if geometry.editor_w > 0.0 {
+            row = row.child(self.editor_column(geometry));
+        }
+        if geometry.preview_w > 0.0 {
+            row = row.child(self.preview_column(geometry));
+        }
+        row.build()
+    }
+
+    fn nav_column(&self, geometry: Geometry) -> View<Msg> {
+        let files = self.nav_tab_files;
+        View::col()
+            .style(&format!("w-[{:.0}px] shrink-0 h-full min-h-0 gap-0 bg-[#faf9f4] border-r {BORDER}", geometry.nav_w))
+            .child(
+                View::row()
+                    .spacing(4)
+                    .style("items-center px-2 py-2")
+                    .child(tool("☰", false, Msg::NavToggle))
+                    .child(tool("大纲", !files, Msg::NavTab(false)))
+                    .child(tool("文件", files, Msg::NavTab(true)))
+                    .build(),
+            )
+            .child(if files { self.file_views() } else { self.outline_view() })
+            .build()
+    }
+
+    fn file_views(&self) -> View<Msg> {
+        let mut items = vec![
+            text("文件", "text-sm font-bold px-3 pt-1"),
+            text(format!("路径：{}", self.doc.path.as_deref().map(|p| p.display().to_string()).unwrap_or_else(|| "未命名".into())), "text-xs text-neutral-700 px-3"),
+            text(format!("资源根：{}", self.doc.resource_root().as_deref().map(|p| p.display().to_string()).unwrap_or_else(|| "（未保存）".into())), "text-xs text-neutral-700 px-3"),
+            text(format!("{} 个字符 · {} 行", self.doc.text.chars().count(), self.doc.text.split_inclusive('\n').count()), "text-xs text-neutral-700 px-3"),
+            View::row()
+                .spacing(6)
+                .style("flex-wrap px-3 py-2")
+                .child(btn("打开…", Msg::OpenDialog))
+                .child(btn("新建", Msg::New))
+                .child(btn("保存", Msg::Save))
+                .child(btn("另存…", Msg::SaveAsDialog))
+                .build(),
+            View::row().spacing(6).style("px-3 pb-2").child(btn("版式方案", Msg::LayoutToggle)).child(btn("诊断", Msg::DiagToggle)).build(),
+        ];
+        items.extend(self.notice_views());
+        items.extend(self.layout_panel());
+        items.extend(self.diagnostics_panel());
+        View::scrollable(View::col().spacing(6).children(items).build()).style("flex-1 min-h-0").build()
+    }
+
+    fn editor_column(&self, geometry: Geometry) -> View<Msg> {
+        View::col()
+            .style(&format!("w-[{:.0}px] shrink-0 h-full min-h-0 gap-0 border-r {BORDER}", geometry.editor_w))
+            .child(
+                View::row().style("items-center gap-2 bg-[#e9e7de] px-2 py-1").child(
+                    View::row().spacing(2).style("items-center bg-white rounded-md px-3 py-1.5").child(text(self.doc.display_name(), "text-sm text-neutral-800")).child(text("×", "text-sm text-neutral-500")).build(),
+                ).build(),
             )
             .children(self.find_panel())
             .child(
@@ -47,20 +130,89 @@ impl App {
                     .line_numbers(true)
                     .font_size(13.0)
                     .on_change(Msg::EditorChanged)
-                    .style("flex-1 min-h-0 border")
                     .build(),
             )
-            .build();
+            .build()
+    }
 
+    fn preview_column(&self, geometry: Geometry) -> View<Msg> {
+        let total = self.preview.display.as_ref().map_or(0, |d| d.pages.len());
+        let bar_style = format!("items-center px-3 py-2 border-b {BORDER}");
+        let mut bar = View::row().spacing(4).style(&bar_style);
+        if geometry.narrow {
+            bar = bar
+                .child(tool("正文", !self.narrow_preview, Msg::NarrowPane(false)))
+                .child(tool("预览", self.narrow_preview, Msg::NarrowPane(true)))
+                .child(tool("☰", self.nav_open, Msg::NavToggle));
+        } else {
+            bar = bar.child(tool("‹", false, Msg::PageStep(-1))).child(text(format!("{} / {total}", self.page_index), "bg-white border rounded-md px-3 py-1 text-sm text-neutral-800")).child(tool("›", false, Msg::PageStep(1)));
+        }
+        bar = bar.child(fill());
+        if !geometry.narrow {
+            bar = bar.child(tool("−", false, Msg::Zoom(0.8))).child(tool("+", false, Msg::Zoom(1.25))).child(tool("适合宽度", self.fit_width, Msg::FitWidth)).child(tool("100%", !self.fit_width && (self.zoom - 1.0).abs() < 0.01, Msg::Actual));
+        }
+        bar = bar.child(text(format!("{:.0}%", self.zoom * 100.0), "text-xs text-neutral-600 w-12 text-right"));
+
+        let mut column = View::col().style(&format!("flex-1 min-w-0 h-full min-h-0 gap-0")).child(bar.build());
+        // 当前修订的排版未成功时，预览顶部持续标明正在显示的旧版本。
+        if let Some(display) = &self.preview.display {
+            if !self.preview.display_is_current() {
+                let status = match self.preview.status {
+                    Status::Error => "排版失败",
+                    _ => "排版中",
+                };
+                column = column.child(View::row()
+                    .style(&format!("items-center gap-2 px-3 py-1 bg-amber-50 border-b border-amber-500 {BORDER}"))
+                    .child(text(format!("显示的是第 {} 版的旧页面 · 当前第 {} 版{status}", display.revision, self.preview.revision), "text-xs text-amber-800"))
+                    .build());
+            }
+        }
         // 双轴滚动：页面保持自然宽度，不被视口横向压扁。
-        let pages = View::scrollable(View::col().spacing(PAGE_GAP as u16).style("p-6 items-start").children(self.page_views()).build())
-            .auto_scroll()
-            .axes(auto_ui_runtime::ui::scroll::ScrollAxes::BOTH)
-            .on_scroll(Msg::Scrolled)
-            .style("flex-1 h-full min-w-0")
-            .build();
+        column = column.child(
+            View::scrollable(View::col().spacing(PAGE_GAP as u16).style("p-6 items-start").children(self.page_views()).build())
+                .auto_scroll()
+                .axes(auto_ui_runtime::ui::scroll::ScrollAxes::BOTH)
+                .on_scroll(Msg::Scrolled)
+                .style("flex-1 h-full min-h-0")
+                .build(),
+        );
+        column.build()
+    }
 
-        View::row().style("h-full").child(left).child(editor).child(pages).build()
+    /// 版式工作区：左侧方案与字段，右侧是同一页面视口。字段编辑在 T-03 接入。
+    fn layout_view(&self, geometry: Geometry) -> View<Msg> {
+        let mut items = vec![text("版式方案", "text-base font-bold")];
+        for preset in &self.presets.presets {
+            let on = self.presets.selected == preset.id;
+            items.push(View::button_styled(format!("{}{}", if on { "● " } else { "○ " }, preset.name), Msg::Preset(preset.id.clone()), if on { ROW_ON } else { ROW }));
+        }
+        let params = self.selected_preset().params;
+        let shown = if params.is_empty() { "模板默认".to_string() } else { params.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("，") };
+        items.push(text(format!("参数：{shown}"), "text-xs text-neutral-700"));
+        items.push(btn("保存为默认方案", Msg::SavePresets));
+        let left = View::col().spacing(8).style("w-[320px] shrink-0 h-full p-4 border-r bg-[#faf9f4]").children(items).build();
+        View::row().style("flex-1 min-h-0 w-full").child(left).child(self.preview_column(Geometry { nav_w: 0.0, editor_w: 320.0, ..geometry })).build()
+    }
+
+    /// 光标所在块的页边标记；与键盘选中的块相同时只画一个。
+    pub(crate) fn caret_marker_shown(&self) -> bool {
+        self.caret_block.is_some() && self.caret_block != self.selected
+    }
+
+    fn status_bar(&self) -> View<Msg> {
+        let (saved, color) = if self.doc.is_dirty() { ("● 未保存的修改", "text-amber-700") } else { ("✓ 已保存", "text-emerald-800") };
+        let mut bar = View::row()
+            .spacing(16)
+            .style(&format!("shrink-0 items-center px-3 py-1.5 border-t text-xs text-neutral-700 {BORDER}"))
+            .child(text(saved, color))
+            .child(text(format!("排版：{}", self.layout_status()), "text-xs text-neutral-700"));
+        if let Some((origin, page)) = self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| (o.occurrence.as_str(), o.page)) {
+            bar = bar.child(text(format!("当前块：{origin} · 第 {page} 页"), "text-xs text-neutral-700"));
+        }
+        if self.range_query.is_some() {
+            bar = bar.child(text("已高亮所点块的源稿首行", "text-xs text-emerald-800"));
+        }
+        bar.child(fill()).child(text(format!("第 {} 版", self.preview.revision), "text-xs text-neutral-700")).build()
     }
 
     fn title_line(&self) -> String {
@@ -71,15 +223,18 @@ impl App {
         if !self.find_open {
             return vec![];
         }
-        let selection = code_editor::code_editor_cursor(EDITOR_KEY).filter(|(_, _, bytes)| *bytes > 0).map(|(line, col, bytes)| format!("选区：{} 行 {} 列起，{bytes} 字节", line + 1, col + 1));
+        let selection = code_editor::code_editor_cursor(EDITOR_KEY)
+            .filter(|(_, _, bytes)| *bytes > 0)
+            .map(|(line, col, bytes)| format!("选区：{} 行 {} 列起，{bytes} 字节", line + 1, col + 1));
         let mut items = vec![View::row()
             .spacing(6)
-            .child(View::input("查找（正则）").value(self.query.clone()).on_text(Msg::Query).style("w-[220px] border text-neutral-900").build())
+            .style("items-center p-2 border-b bg-white")
+            .child(View::input("查找（正则）").value(self.query.clone()).on_text(Msg::Query).style("w-[220px] border rounded-md text-neutral-900").build())
             .child(btn("下一个", Msg::FindNext))
             .child(btn("关闭", Msg::FindToggle))
             .build()];
-        items.push(text(selection.unwrap_or_else(|| "没有选区".into()), "text-xs text-neutral-800"));
-        vec![View::col().style("gap-1 p-2 border border-neutral-400").children(items).build()]
+        items.push(text(selection.unwrap_or_else(|| "没有选区".into()), "text-xs text-neutral-700 px-2 pb-1 bg-white"));
+        vec![View::col().style(&format!("gap-1 border-b {BORDER}")).children(items).build()]
     }
 
     fn notice_views(&self) -> Vec<View<Msg>> {
@@ -89,56 +244,26 @@ impl App {
             row = row.child(btn(label, Msg::Notice(index)));
         }
         vec![View::col()
-            .style("gap-2 p-2 border border-amber-500 bg-amber-50")
+            .style("gap-2 p-2 border-b border-amber-500 bg-amber-50")
             .child(text(format!("[{}] {}", notice.kind, notice.text), "text-xs text-neutral-900"))
             .child(row.build())
             .build()]
-    }
-
-    fn export_views(&self) -> Vec<View<Msg>> {
-        let Some(check) = &self.export else { return vec![] };
-        let preset_name = self.presets.selected().map(|p| p.name.clone()).unwrap_or_default();
-        let mut lines = vec![
-            text("导出 PDF", "text-xs font-bold text-neutral-900"),
-            text(format!("版式：{preset_name}（{}）", check.preset), "text-xs text-neutral-800"),
-            text(format!("稿件：修订 {}{}", check.doc_revision, if check.dirty { " · 含未保存的修改" } else { " · 已保存" }), "text-xs text-neutral-800"),
-            text(format!("页数：{}", check.pages), "text-xs text-neutral-800"),
-            text("保存位置：确认后选择", "text-xs text-neutral-800"),
-        ];
-        match &check.blocked {
-            Some(reason) => lines.push(text(format!("检查结果：不能导出 —— {reason}"), "text-xs text-red-700")),
-            None => lines.push(text("检查结果：通过", "text-xs text-emerald-700")),
-        }
-        if !check.warnings.is_empty() {
-            lines.push(text(format!("警告（{}）：{}", check.warnings.len(), check.warnings.join("；")), "text-xs text-amber-700"));
-        }
-        if check.blocked.is_none() && self.pdf.as_ref().map(|p| p.revision) != Some(check.display_revision) {
-            lines.push(text("正在取回 PDF…", "text-xs text-neutral-500"));
-        }
-        let ready = check.blocked.is_none() && self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision);
-        let mut row = View::row().style("gap-2");
-        if ready {
-            row = row.child(btn("选择位置并导出…", Msg::ExportConfirm));
-        }
-        row = row.child(btn("关闭", Msg::ExportClose));
-        lines.push(row.build());
-        vec![View::col().style("gap-1 p-2 border border-neutral-400").children(lines).build()]
     }
 
     fn layout_panel(&self) -> Vec<View<Msg>> {
         if !self.layout_open {
             return vec![];
         }
-        let mut items = vec![text("版式方案", "text-xs font-bold text-neutral-900")];
+        let mut items = vec![text("版式方案", "text-sm font-bold")];
         for preset in &self.presets.presets {
             let mark = if self.presets.selected == preset.id { "● " } else { "○ " };
             items.push(btn(&format!("{mark}{}", preset.name), Msg::Preset(preset.id.clone())));
         }
         let params = self.selected_preset().params;
         let shown = if params.is_empty() { "模板默认".to_string() } else { params.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("，") };
-        items.push(text(format!("参数：{shown}"), "text-xs text-neutral-800"));
+        items.push(text(format!("参数：{shown}"), "text-xs text-neutral-700"));
         items.push(btn("保存为默认方案", Msg::SavePresets));
-        vec![View::col().style("gap-1 p-2 border border-neutral-400").children(items).build()]
+        vec![View::col().style("gap-1 p-2 border rounded-md border-neutral-300").children(items).build()]
     }
 
     fn diagnostics_panel(&self) -> Vec<View<Msg>> {
@@ -146,60 +271,61 @@ impl App {
             return vec![];
         }
         let diagnostics = &self.preview.diagnostics;
-        let mut items = vec![text(format!("诊断（{}）· 第 {} 版", diagnostics.len(), self.preview.revision), "text-xs font-bold text-neutral-900")];
+        let mut items = vec![text(format!("诊断（{}）· 第 {} 版", diagnostics.len(), self.preview.revision), "text-sm font-bold")];
         if diagnostics.is_empty() {
             items.push(text("无诊断", "text-xs text-emerald-700"));
         }
         for (index, diag) in diagnostics.iter().enumerate().take(8) {
-            let style = if diag.is_error() { "text-xs text-red-700" } else { "text-xs text-amber-700" };
             items.push(btn(&format!("{} {}", diag.code, diag.message), Msg::DiagPick(index)));
         }
         items.push(text("点一条诊断跳到源稿里的对应位置；点页面回到正文。", "text-[11px] text-neutral-500"));
-        vec![View::col().style("gap-1 p-2 border border-neutral-400").children(items).build()]
+        vec![View::col().style("gap-1 p-2 border rounded-md border-neutral-300").children(items).build()]
     }
 
     fn outline_view(&self) -> View<Msg> {
         let items: Vec<View<Msg>> = match &self.outline {
-            None => vec![text("大纲解析中…", "text-xs text-neutral-500")],
-            Some(outline) if outline.headings.is_empty() => vec![text("没有标题", "text-xs text-neutral-500")],
+            None => vec![text("大纲解析中…", "text-xs text-neutral-500 p-3")],
+            Some(outline) if outline.headings.is_empty() => vec![text("没有标题", "text-xs text-neutral-500 p-3")],
             Some(outline) => outline
                 .headings
                 .iter()
                 .enumerate()
                 .map(|(index, heading)| {
-                    let indent = "  ".repeat(heading.level.saturating_sub(1) as usize);
-                    btn(&format!("{indent}{}", heading.text), Msg::OutlinePick(index))
+                    // 一级标题带展开符，下级缩进。
+                    let (bullet, pad) = if heading.level <= 1 { ("▸ ", 0) } else { ("", (heading.level as usize - 1) * 2) };
+                    let label = format!("{}{bullet}{}", "　".repeat(pad / 2), heading.text);
+                    View::button_styled(label, Msg::OutlinePick(index), if self.caret_heading == Some(index) { ROW_ON } else { ROW })
                 })
                 .collect(),
         };
-        View::scrollable(View::col().spacing(2).children(items).build()).style("flex-1 min-h-0").build()
+        View::col().style("flex-1 min-h-0 p-2").child(View::scrollable(View::col().spacing(1).children(items).build()).style("flex-1 min-h-0").build()).build()
     }
 
     fn page_views(&self) -> Vec<View<Msg>> {
         let Some(display) = &self.preview.display else {
             return vec![text(if self.preview.status == Status::Idle { "打开一份 .ad 开始排版" } else { "等待首次排版…" }, "text-neutral-500 p-6")];
         };
-        let stale = !self.preview.display_is_current();
         display
             .pages
             .iter()
             .map(|page| {
                 let number = page.number;
                 let (w, h) = (page.width * self.zoom, page.height * self.zoom);
-                let marker_y = self
-                    .selected
-                    .and_then(|i| self.preview.origins().get(i))
-                    .filter(|o| o.page == number)
-                    .map(|o| o.y * self.zoom);
-                let mut marker = View::col().style("w-2 shrink-0");
-                if let Some(y) = marker_y {
-                    marker = marker.child(View::SpacePx { width: 8.0, height: y.max(0.0) });
-                    marker = marker.child(View::col().style("w-2 h-[3px] bg-emerald-600").build());
+                // 页边标记：键盘或点击选中的块（深色）与光标所在块（浅色）。
+                let marker_y = |index: Option<usize>| index.and_then(|i| self.preview.origins().get(i)).filter(|o| o.page == number).map(|o| o.y * self.zoom);
+                let (selected_y, caret_y) = (marker_y(self.selected), marker_y(self.caret_block.filter(|_| self.caret_marker_shown())));
+                let marks: Vec<(f32, &str)> = selected_y.map(|y| (y, "bg-emerald-700")).into_iter().chain(caret_y.map(|y| (y, "bg-emerald-400"))).collect();
+                let mut marker = View::col().style("w-2 shrink-0 gap-0");
+                let mut at = 0.0;
+                for (y, color) in marks.iter().filter(|(y, _)| *y >= 0.0) {
+                    marker = marker.child(View::SpacePx { width: 8.0, height: y - at });
+                    marker = marker.child(View::col().style(&format!("w-2 h-[3px] {color}")).build());
+                    at = y + 3.0;
                 }
                 let content = match self.preview.page(number) {
                     Some(image) => View::image_styled(image.data_url.to_string(), &format!("w-[{w:.2}px] h-[{h:.2}px] bg-white shadow")),
                     None => View::col()
-                        .style(&format!("w-[{w:.2}px] h-[{h:.2}px] bg-muted items-center justify-center"))
+                        .style(&format!("w-[{w:.2}px] h-[{h:.2}px] bg-neutral-200 items-center justify-center"))
                         .child(text(format!("第 {} 页渲染中…", number), "text-xs text-neutral-500"))
                         .build(),
                 };
@@ -215,12 +341,37 @@ impl App {
                     logical_extent: Some((page.width, page.height)),
                     style: None,
                 };
-                let mut col = View::row().style("items-start gap-2").child(marker.build()).child(hit);
-                if stale {
-                    col = col.child(View::col().style("w-14 shrink-0").child(text(format!("第 {} 版", display.revision), "text-[11px] text-amber-700")).build());
-                }
-                col.build()
+                View::row().style("items-start gap-2").child(marker.build()).child(hit).build()
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod style_tests {
+    use super::*;
+    use auto_ui_runtime::ui::style::Style;
+
+    /// 视图里用到的样式类都要能被样式引擎识别；未识别的类不会生效。
+    #[test]
+    fn view_style_classes_are_known() {
+        let classes = [
+            PRIMARY, TAB_ON, TAB_OFF, TOOL, TOOL_ON, ROW_ON, ROW, BORDER, "h-full gap-0 bg-[#f4f3ec] text-neutral-900", "shrink-0 gap-0 border-b", "items-center px-3 py-2",
+            "text-sm font-bold text-neutral-800", "text-sm text-neutral-600", "px-3 py-2", "flex-1 min-h-0 w-full", "border-r", "bg-[#faf9f4]", "items-center px-2 py-2",
+            "text-sm font-bold px-3 pt-1", "text-xs text-neutral-700 px-3", "flex-wrap px-3 py-2", "px-3 pb-2", "flex-1 min-h-0", "items-center gap-2 bg-[#e9e7de] px-2 py-1",
+            "items-center bg-white rounded-md px-3 py-1.5", "text-sm text-neutral-500", "items-center px-3 py-2 border-b", "bg-white border rounded-md px-3 py-1 text-sm",
+            "text-xs text-neutral-600 w-12 text-right", "flex-1 min-w-0 h-full min-h-0 gap-0", "items-center gap-2 px-3 py-1 bg-amber-50 border-b border-amber-500", "text-xs text-amber-800",
+            "p-6 items-start", "flex-1 h-full min-h-0", "text-base font-bold", "w-[320px] shrink-0 h-full p-4 border-r bg-[#faf9f4]", "shrink-0 items-center px-3 py-1.5 border-t text-xs text-neutral-700",
+            "text-amber-700", "text-emerald-800", "items-center p-2 border-b bg-white", "w-[220px] border rounded-md text-neutral-900", "gap-1 border-b", "flex-wrap gap-2",
+            "gap-2 p-2 border-b border-amber-500 bg-amber-50", "gap-1 p-2 border rounded-md border-neutral-300", "text-[11px] text-neutral-500", "flex-1 min-h-0 p-2",
+            "w-2 shrink-0 gap-0", "w-2 h-[3px] bg-emerald-700", "w-2 h-[3px] bg-emerald-400", "bg-white shadow", "bg-neutral-200 items-center justify-center", "items-start gap-2",
+            "text-neutral-500 p-6", "text-xs text-neutral-500 p-3",
+        ];
+        let mut unknown = Vec::new();
+        for input in classes {
+            let (_, unmapped) = Style::parse_reported(input);
+            unknown.extend(unmapped);
+        }
+        assert!(unknown.is_empty(), "未识别的样式类：{unknown:?}");
     }
 }
