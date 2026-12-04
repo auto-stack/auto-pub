@@ -4,6 +4,8 @@
 use super::*;
 use auto_ui_runtime::ui::code_editor;
 
+/// 当前修订不能导出时的导出按钮样式；按钮仍可点，用来说明原因。
+const PRIMARY_OFF: &str = "bg-neutral-300 text-neutral-600 rounded-md px-4 py-1.5 text-sm";
 const PRIMARY: &str = "bg-[#0b6b4f] text-white rounded-md px-4 py-1.5 text-sm hover:bg-[#0a5a43]";
 const TAB_ON: &str = "bg-[#0b6b4f] text-white rounded-md px-5 py-1.5 text-sm";
 const TAB_OFF: &str = "text-neutral-800 rounded-md px-5 py-1.5 text-sm hover:bg-black/5";
@@ -49,7 +51,7 @@ impl App {
                     .child(text("▦ AutoPub", "text-sm font-bold text-neutral-800"))
                     .child(text(format!("— {}", self.title_line()), "text-sm text-neutral-600"))
                     .child(fill())
-                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, PRIMARY))
+                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() { PRIMARY } else { PRIMARY_OFF }))
                     .build(),
             )
             .child(
@@ -116,9 +118,13 @@ impl App {
         View::col()
             .style(&format!("w-[{:.0}px] shrink-0 h-full min-h-0 gap-0 border-r {BORDER}", geometry.editor_w))
             .child(
-                View::row().style("items-center gap-2 bg-[#e9e7de] px-2 py-1").child(
-                    View::row().spacing(2).style("items-center bg-white rounded-md px-3 py-1.5").child(text(self.doc.display_name(), "text-sm text-neutral-800")).child(text("×", "text-sm text-neutral-500")).build(),
-                ).build(),
+                View::row()
+                    .spacing(2)
+                    .style("items-center bg-[#e9e7de] px-2 py-1")
+                    .child(View::row().spacing(2).style("items-center bg-white rounded-md px-3 py-1.5").child(text(self.doc.display_name(), "text-sm text-neutral-800")).child(text("×", "text-sm text-neutral-500")).build())
+                    .child(fill())
+                    .child(tool(&format!("诊断{}", self.diag_badge()), self.diag_open, Msg::DiagToggle))
+                    .build(),
             )
             .children(self.find_panel())
             .child(
@@ -132,6 +138,56 @@ impl App {
                     .on_change(Msg::EditorChanged)
                     .build(),
             )
+            .child(self.diagnostics_drawer())
+            .build()
+    }
+
+    fn diag_badge(&self) -> String {
+        let errors = self.preview.diagnostics.iter().filter(|d| d.is_error()).count();
+        let warnings = self.preview.diagnostics.len() - errors;
+        match (errors, warnings) {
+            (0, 0) => String::new(),
+            (0, warnings) => format!(" {warnings}"),
+            (errors, 0) => format!(" {errors}"),
+            (errors, warnings) => format!(" {errors}+{warnings}"),
+        }
+    }
+
+    /// 编辑区下方的诊断抽屉：级别、问题、能否定位及定位动作。没有可靠位置时说明原因。
+    fn diagnostics_drawer(&self) -> View<Msg> {
+        if !self.diag_open {
+            return View::col().style("h-0").build();
+        }
+        let diagnostics = &self.preview.diagnostics;
+        let mut items: Vec<View<Msg>> = vec![View::row()
+            .spacing(8)
+            .style("items-center px-3 py-1 border-b border-neutral-300 bg-[#faf9f4]")
+            .child(text(format!("诊断（{}）· 第 {} 版", diagnostics.len(), self.preview.revision), "text-xs font-bold text-neutral-900"))
+            .child(fill())
+            .child(tool("收起", false, Msg::DiagToggle))
+            .build()];
+        if diagnostics.is_empty() {
+            items.push(text("当前修订没有诊断", "text-xs text-emerald-800 px-3 py-2"));
+        }
+        for (index, diag) in diagnostics.iter().enumerate().take(50) {
+            let target = self.diagnostic_target(diag);
+            let (chip, chip_style) = if diag.is_error() { ("错误", "text-red-700 bg-red-50 border-red-300") } else { ("警告", "text-amber-800 bg-amber-50 border-amber-500") };
+            let chip_style = format!("shrink-0 text-[11px] border rounded-md px-1 {chip_style}");
+            let mut row = View::row().spacing(8).style("items-start px-3 py-1 border-b border-neutral-200");
+            row = row.child(text(format!(" {chip} "), &chip_style));
+            row = row.child(text(format!("{}  {}", diag.code, App::diag_text(diag)), "flex-1 text-xs text-neutral-900"));
+            row = match &target {
+                Ok((how, line)) => row
+                    .child(text(format!("第 {} 行 · {}", line.0 + 1, match *how { "token" => "按消息里的名字", "key" => "按诊断指出的键", _ => "按块出现号" }), "shrink-0 text-[11px] text-neutral-600"))
+                    .child(View::button_styled("定位".to_string(), Msg::DiagPick(index), TOOL)),
+                Err(reason) => row.child(text(format!("无法定位：{reason}"), "shrink-0 text-[11px] text-neutral-500")),
+            };
+            items.push(row.build());
+        }
+        items.push(text("出版层的诊断不带源位置；定位依据是消息里的名字或块出现号。", "text-[11px] text-neutral-500 px-3 py-1"));
+        View::col()
+            .style("shrink-0 h-[170px] border-t border-neutral-300 bg-white")
+            .child(View::scrollable(View::col().children(items).build()).style("flex-1 min-h-0").build())
             .build()
     }
 
@@ -239,6 +295,9 @@ impl App {
         }
         if self.range_query.is_some() {
             bar = bar.child(text("已高亮所点块的源稿首行", "text-xs text-emerald-800"));
+        }
+        if let Some(reason) = self.export_blocker() {
+            bar = bar.child(text(format!("导出不可用：{reason}"), "text-xs text-amber-800"));
         }
         bar.child(fill()).child(text(format!("第 {} 版", self.preview.revision), "text-xs text-neutral-700")).build()
     }

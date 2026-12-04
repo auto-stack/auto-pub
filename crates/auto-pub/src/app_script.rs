@@ -193,6 +193,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "v01" => stage_v01(&ctx),
         "v05" => stage_v05(&ctx),
         "v02" => stage_v02(&ctx),
+        "v03" => stage_v03(&ctx),
         "caret" => stage_caret(&ctx),
         _ => stage_main(&ctx),
     }
@@ -1434,3 +1435,115 @@ fn stage_v02(ctx: &Ctx) {
     ctx.command(Cmd::Exit);
 }
 
+
+fn diag_state(ctx: &Ctx) -> Value {
+    get(&ctx.shared, |s| json!({ "diag": s.state["diag"], "status": s.state["status"], "layoutRevision": s.state["layoutRevision"], "displayIsCurrent": s.state["displayIsCurrent"], "export": s.state["export"] }))
+}
+
+/// V-03：诊断抽屉、旧页提示与导出资格；修复后恢复，迟到的结果不覆盖。
+fn stage_v03(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let mut checks = Vec::new();
+    let source = get(&ctx.shared, |s| s.editor_text.clone());
+    let expected_line = source.replace("](#sec-time)", "](#sec-nope)").lines().position(|l| l.contains("sec-nope")).map(|l| l as u64);
+
+    // 悬空引用：当前修订排版失败，诊断抽屉自动展开，预览仍是上一成功版。
+    let settled = ctx.edit(source.replace("](#sec-time)", "](#sec-nope)"));
+    std::thread::sleep(Duration::from_millis(700));
+    let error = diag_state(ctx);
+    let drawer = last(&ctx.shared, "diag.drawer");
+    let display_revision = get(&ctx.shared, |s| s.display_revision);
+    ctx.shot("v03-01-drawer.png");
+    let first = &error["diag"]["items"][0];
+    checks.push(json!({ "check": "错误诊断进入抽屉并可定位", "pass": first["code"] == "E_REF_DANGLING" && first["level"] == "error" && first["locatable"] == true
+        && error["diag"]["open"] == true && drawer.as_ref().and_then(|d| d["auto"].as_bool()) == Some(true), "settled": settled, "state": error, "drawer": drawer }));
+    checks.push(json!({ "check": "预览标注旧页版本", "pass": error["displayIsCurrent"] == false && display_revision.is_some_and(|r| r < error["layoutRevision"].as_u64().unwrap_or(0)), "displayRevision": display_revision, "state": error }));
+
+    // 点击按钮与快捷键走同一条路径：都不能进入保存。
+    let confirmed_before = count(&ctx.shared, "export.written");
+    ctx.command(Cmd::ExportStart);
+    std::thread::sleep(Duration::from_millis(600));
+    let by_click = diag_state(ctx);
+    wininput::post_ctrl_key(hwnd, 0x45);
+    std::thread::sleep(Duration::from_millis(700));
+    let by_key = diag_state(ctx);
+    checks.push(json!({ "check": "错误时按钮与快捷键都不能导出", "pass": error["diag"]["exportEligible"] == false && error["diag"]["exportReason"].is_string()
+        && by_click["export"]["blocked"].is_string() && by_key["export"]["blocked"].is_string() && count(&ctx.shared, "export.written") == confirmed_before,
+        "eligible": error["diag"]["exportEligible"], "reason": error["diag"]["exportReason"], "byClick": by_click["export"], "byKey": by_key["export"] }));
+
+    // 定位：光标落到含 sec-nope 的行。
+    let before = count(&ctx.shared, "editor.scroll.reached");
+    ctx.command(Cmd::DiagPick(0));
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "diag.locate").count() > 0, 8000);
+    editor_follow_done(ctx, before);
+    let located = last(&ctx.shared, "diag.locate");
+    ctx.shot("v03-02-located.png");
+    checks.push(json!({ "check": "诊断定位到源稿", "pass": located.as_ref().map(|l| l["located"] == true && l["how"] == "token" && expected_line == l["line0"].as_u64()).unwrap_or(false), "expectedLine0": expected_line, "locate": located }));
+
+    // 键盘：Ctrl+D 收起，再按展开。
+    wininput::post_ctrl_key(hwnd, 0x44);
+    wait(&ctx.shared, |s| s.state["diag"]["open"] == json!(false), 5000);
+    wininput::post_ctrl_key(hwnd, 0x44);
+    let reopened = wait(&ctx.shared, |s| s.state["diag"]["open"] == json!(true), 5000);
+    checks.push(json!({ "check": "Ctrl+D 收起与展开抽屉", "pass": reopened, "open": get(&ctx.shared, |s| s.state["diag"]["open"].clone()) }));
+
+    // 修复：新成功版恢复导出资格，抽屉显示无诊断。
+    let fixed = ctx.edit(source.clone());
+    std::thread::sleep(Duration::from_millis(600));
+    let after_fix = diag_state(ctx);
+    ctx.shot("v03-03-fixed.png");
+    checks.push(json!({ "check": "修复后新修订恢复导出", "pass": after_fix["status"] == "Success" && after_fix["diag"]["items"].as_array().is_some_and(|a| a.is_empty())
+        && after_fix["diag"]["exportEligible"] == true && after_fix["displayIsCurrent"] == true, "settled": fixed, "state": after_fix }));
+
+    // 迟到的结果：连续提交两版，中间不等；最终显示的必须是最后一次提交。
+    let warning = source.replace("date: 2026-11-22", "date: 2026-11-22\nzz_unknown_key: 1");
+    let rev = ctx.layout_revision();
+    ctx.command(Cmd::SetText(warning.clone()));
+    std::thread::sleep(Duration::from_millis(60));
+    ctx.command(Cmd::SetText(source.clone()));
+    let last_settled = ctx.wait_settled_after(rev, 180_000);
+    std::thread::sleep(Duration::from_millis(600));
+    let after_rush = diag_state(ctx);
+    checks.push(json!({ "check": "迟到的结果不覆盖最后一版", "pass": last_settled.as_ref().map(|e| e["status"] == "Success" && e["revision"] == after_rush["layoutRevision"]).unwrap_or(false)
+        && after_rush["status"] == "Success" && after_rush["diag"]["items"].as_array().is_some_and(|a| a.is_empty()), "settled": last_settled, "state": after_rush }));
+
+    // 可识别警告：级别为警告，没有可靠位置时说明原因；仍可导出。
+    let warned = ctx.edit(warning);
+    std::thread::sleep(Duration::from_millis(600));
+    let after_warning = diag_state(ctx);
+    ctx.shot("v03-04-warning.png");
+    let item = &after_warning["diag"]["items"][0];
+    let key_line = source.replace("date: 2026-11-22", "date: 2026-11-22
+zz_unknown_key: 1").lines().position(|l| l.contains("zz_unknown_key")).map(|l| l as u64);
+    ctx.command(Cmd::DiagPick(0));
+    std::thread::sleep(Duration::from_millis(600));
+    let warning_located = last(&ctx.shared, "diag.locate");
+    checks.push(json!({ "check": "警告的级别、文字与按键定位", "pass": item["code"] == "W_FRONTMATTER_UNKNOWN_KEY" && item["level"] == "warning" && item["how"] == "key" && item["line0"].as_u64() == key_line
+        && warning_located.as_ref().map(|l| l["located"] == true && l["how"] == "key" && l["line0"].as_u64() == key_line).unwrap_or(false)
+        && after_warning["status"] == "Warning" && after_warning["diag"]["exportEligible"] == true && item["text"].as_str().is_some_and(|t| t.contains("zz_unknown_key")), "settled": warned, "state": after_warning }));
+
+    // 没有可靠位置的错误：图片损坏时编译错误只带临时目录路径。定位不移动光标。
+    let svg = ctx.out.join("paper").join("assets").join("fusion.svg");
+    let original = std::fs::read(&svg).ok();
+    let _ = std::fs::write(&svg, b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"red\"/></svg>\nbroken");
+    let broken = ctx.edit(format!("{source}\n"));
+    std::thread::sleep(Duration::from_millis(600));
+    let after_broken = diag_state(ctx);
+    let cursor_before = get(&ctx.shared, |s| s.cursor);
+    ctx.command(Cmd::DiagPick(0));
+    std::thread::sleep(Duration::from_millis(500));
+    let not_located = last(&ctx.shared, "diag.locate");
+    let cursor_after = get(&ctx.shared, |s| s.cursor);
+    ctx.shot("v03-05-unlocatable.png");
+    if let Some(original) = original {
+        let _ = std::fs::write(&svg, original);
+    }
+    let item = &after_broken["diag"]["items"][0];
+    checks.push(json!({ "check": "无可靠位置时不编造行号", "pass": after_broken["status"] == "Error" && item["locatable"] == false && item["reason"].is_string()
+        && not_located.as_ref().map(|l| l["located"] == false && l["how"] == "none").unwrap_or(false) && cursor_before == cursor_after, "settled": broken, "state": after_broken, "locate": not_located, "cursor": [cursor_before, cursor_after] }));
+
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("v03.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.command(Cmd::Exit);
+}

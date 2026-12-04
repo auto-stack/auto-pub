@@ -41,6 +41,9 @@ pub struct Diag {
     pub node_id: Option<String>,
     #[serde(default)]
     pub detail: serde_json::Value,
+    /// 部分警告带的具体对象，如未知的前言键名。
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 impl Diag {
@@ -223,7 +226,7 @@ impl PreviewModel {
     pub fn open(&mut self, source_path: PathBuf, source: Option<String>, filename: Option<String>, template: &str, params: serde_json::Value) {
         if let Err(error) = self.ensure_client() {
             self.status = Status::Error;
-            self.diagnostics = vec![Diag { code: "E_HOST_SPAWN".into(), message: error, node_id: None, detail: json!({}) }];
+            self.diagnostics = vec![Diag { code: "E_HOST_SPAWN".into(), message: error, node_id: None, detail: json!({}), key: None }];
             return;
         }
         let reopening = self.session_open;
@@ -433,6 +436,11 @@ impl PreviewModel {
     /// 某个排版修订对应的源稿快照；没有缓存时向旁车请求，结果以
     /// `PreviewEvent::Snapshot` 返回，过期修订返回 `Failed { op: "snapshot" }`。
     pub fn snapshot_text(&mut self, revision: u64) -> Option<String> {
+        self.revision_texts.get(&revision).cloned()
+    }
+
+    /// 只读查看某个修订的源稿快照（视图里判断诊断能否定位时用）。
+    pub fn peek_snapshot_text(&self, revision: u64) -> Option<String> {
         self.revision_texts.get(&revision).cloned()
     }
 

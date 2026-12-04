@@ -8,7 +8,7 @@ use auto_pub::evidence::Evidence;
 use auto_pub::outline::Outline;
 use auto_pub::presets::{Preset, PresetError, PresetsFile};
 use auto_pub::recover::{Draft, RecoveryStore, DRAFT_SCHEMA};
-use auto_pub::preview::{PreviewEvent, PreviewModel, Status};
+use auto_pub::preview::{Diag, PreviewEvent, PreviewModel, Status};
 use auto_pub::wininput;
 use auto_ui_runtime::ui::code_editor;
 use auto_ui_runtime::ui::style;
@@ -249,6 +249,8 @@ pub struct App {
     /// 编辑器滚动偏移的估计值（内容空间像素）。
     editor_offset: Option<f32>,
     /// 版式工作区里正在编辑的字段文本（尚未随方案保存）与各字段的校验错误。
+    /// 编辑区下方的诊断抽屉。
+    diag_open: bool,
     layout_drafts: std::collections::BTreeMap<String, String>,
     layout_errors: std::collections::BTreeMap<String, String>,
     layout_open: bool,
@@ -863,37 +865,84 @@ impl App {
     /// 诊断 → 源稿：出版层的诊断不带源位置，只有消息里的线索。先在当前稿里找
     /// 消息点名的东西（未知节点名、缺失的图片路径、重复的文献键），找不到再按
     /// 消息里的块出现号去旧页面的来源映射里找。返回是否定位到了当前稿。
+    /// 诊断的级别：出版层不带级别字段，按代码前缀判定。
+    fn diag_level(diag: &Diag) -> &'static str {
+        match diag.code.chars().next() {
+            Some('E') => "error",
+            Some('W') => "warning",
+            _ => "info",
+        }
+    }
+
+    /// 诊断的文字：错误在 `message`，警告多数在 `detail`；带具体对象时附在后面。
+    fn diag_text(diag: &Diag) -> String {
+        let body = if !diag.message.is_empty() {
+            diag.message.clone()
+        } else {
+            diag.detail.as_str().unwrap_or(&diag.code).to_string()
+        };
+        match &diag.key {
+            Some(key) => format!("{body}（{key}）"),
+            None => body,
+        }
+    }
+
+    /// 诊断 → 源稿的可靠位置。出版层诊断不带源位置（上游观察 O-04）：先在当前稿里
+    /// 找消息点名的东西（未知节点名、缺失的图片路径、重复的文献键），找不到再按
+    /// 消息里的块出现号去旧页面的来源映射里找。都不可靠时返回原因，不编造行号。
+    fn diagnostic_target(&self, diag: &Diag) -> Result<(&'static str, (usize, usize)), String> {
+        let message = Self::diag_text(diag);
+        if let Some(key) = &diag.key {
+            if let Some((byte, _)) = self.doc.text.match_indices(key.as_str()).next() {
+                let utf16 = self.doc.text[..byte].encode_utf16().count();
+                return Ok(("key", line_col(&self.doc.text, utf16)));
+            }
+        }
+        if let Some(token) = diagnostic_token(&message) {
+            if let Some((byte, _)) = self.doc.text.match_indices(&token).next() {
+                let utf16 = self.doc.text[..byte].encode_utf16().count();
+                return Ok(("token", line_col(&self.doc.text, utf16)));
+            }
+        }
+        if let Some(occurrence) = block_occurrence(&message) {
+            let origins = self.preview.origins();
+            if let Some(range) = origins.iter().find(|o| o.occurrence == occurrence || occurrence.ends_with(&o.occurrence)).and_then(|o| o.origin.clone()) {
+                let snapshot = self.preview.display.as_ref().and_then(|d| self.preview.peek_snapshot_text(d.revision));
+                if let Some(snapshot) = snapshot {
+                    if same_range(&self.doc.text, &snapshot, &range) {
+                        return Ok(("block", line_col(&self.doc.text, range.start.utf16 as usize)));
+                    }
+                }
+            }
+        }
+        Err("诊断不带源位置，消息里也没有能在当前稿里找到的名字".into())
+    }
+
     fn locate_diagnostic(&mut self, index: usize) {
         let Some(diag) = self.preview.diagnostics.get(index).cloned() else { return };
-        let message = diag.message.clone();
-        let token = diagnostic_token(&message);
-        let mut found = None;
-        if let Some(token) = &token {
-            found = self.doc.text.match_indices(token).next().map(|(byte, _)| {
-                let utf16 = self.doc.text[..byte].encode_utf16().count();
-                line_col(&self.doc.text, utf16)
-            });
-        }
-        let by_block = found.is_none().then(|| {
-            let occurrence = block_occurrence(&message)?;
-            let origins = self.preview.origins().to_vec();
-            let position = origins.iter().position(|o| o.occurrence == occurrence || occurrence.ends_with(&o.occurrence))?;
-            let range = origins[position].origin.clone()?;
-            let revision = self.preview.display.as_ref().map(|d| d.revision)?;
-            let snapshot = self.preview.snapshot_text(revision)?;
-            (same_range(&self.doc.text, &snapshot, &range)).then(|| line_col(&self.doc.text, range.start.utf16 as usize))
-        }).flatten();
-        let (how, line) = match found.or(by_block) {
-            Some(line) => {
+        let target = self.diagnostic_target(&diag);
+        let (how, line) = match &target {
+            Ok((how, line)) => {
                 let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                 code_editor::code_editor_set_cursor(EDITOR_KEY, line.0, line.1);
                 self.follow_caret();
-                (if token.is_some() { "token" } else { "block" }, Some(line))
+                (*how, Some(*line))
             }
-            None => ("none", None),
+            Err(_) => ("none", None),
         };
-        self.record("diag.locate", json!({ "index": index, "code": diag.code, "message": message, "token": token, "how": how, "line0": line.map(|l| l.0),
-            "cursor": code_editor::code_editor_cursor(EDITOR_KEY), "located": line.is_some() }));
+        self.record("diag.locate", json!({ "index": index, "code": diag.code, "text": Self::diag_text(&diag), "level": Self::diag_level(&diag), "how": how, "line0": line.map(|l| l.0),
+            "reason": target.err(), "cursor": code_editor::code_editor_cursor(EDITOR_KEY), "located": line.is_some() }));
+    }
+
+    /// 当前修订能否导出：按钮与快捷键共用。不能时给出原因。
+    fn export_blocker(&self) -> Option<String> {
+        match self.preview.display.as_ref() {
+            None => Some("还没有成功排版的结果".into()),
+            Some(display) if !self.preview.display_is_current() => {
+                Some(format!("当前稿没有成功排版（{:?}），显示的是第 {} 版的旧页面", self.preview.status, display.revision))
+            }
+            Some(_) => None,
+        }
     }
 
     fn export_json(&self) -> Value {
@@ -1220,6 +1269,11 @@ impl App {
         let settled = Some((self.preview.revision, self.preview.status)).filter(|(_, s)| !s.in_progress() && *s != Status::Idle);
         if settled.is_some() && settled != self.settled {
             self.settled = settled;
+            // 新一版排版带来错误时自动展开诊断抽屉。
+            if self.preview.diagnostics.iter().any(|d| d.is_error()) && !self.diag_open {
+                self.diag_open = true;
+                self.record("diag.drawer", json!({ "open": true, "auto": true, "revision": self.preview.revision }));
+            }
             self.record(
                 "layout.settled",
                 json!({ "revision": self.preview.revision, "status": format!("{:?}", self.preview.status), "displayRevision": self.preview.display.as_ref().map(|d| d.revision),
@@ -1293,6 +1347,10 @@ impl App {
         let layout_json = json!({ "template": self.selected_preset().template, "templateVersion": self.selected_preset().template_version, "params": self.selected_preset().params,
             "drafts": self.layout_drafts, "errors": self.layout_errors, "effective": { "paper": config["paper"], "columns": config["columns"], "fontSize": config["font_size"] },
             "pageWidth": self.preview.display.as_ref().and_then(|d| d.pages.first()).map(|p| p.width), "presetsFile": self.doc.path.as_deref().map(auto_pub::presets::PresetsFile::path_for) });
+        let diag_json = json!({ "open": self.diag_open, "exportEligible": self.export_blocker().is_none(), "exportReason": self.export_blocker(), "revision": self.preview.revision, "status": format!("{:?}", self.preview.status),
+            "items": self.preview.diagnostics.iter().enumerate().map(|(index, d)| json!({ "index": index, "code": d.code, "level": Self::diag_level(d), "text": Self::diag_text(d),
+                "locatable": self.diagnostic_target(d).is_ok(), "how": self.diagnostic_target(d).ok().map(|(how, _)| how), "line0": self.diagnostic_target(d).ok().map(|(_, line)| line.0),
+                "reason": self.diagnostic_target(d).err() })).collect::<Vec<_>>() });
         let caret_heading_json = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i))).map(|h| json!({ "id": h.id, "line0": h.line }));
         let mut state = json!({
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
@@ -1305,6 +1363,7 @@ impl App {
             "displayIsCurrent": self.preview.display_is_current(), "sourcePath": self.preview.source_path, "zoom": self.zoom, "recoveryRoot": self.recovery.root(),
             "caretHeading": caret_heading_json,
             "layout": layout_json,
+            "diag": diag_json,
             "ui": ui,
         });
         let mut shared = self.shared.lock().expect("shared");
@@ -1463,7 +1522,10 @@ impl Component for App {
             Msg::Preset(id) => self.switch_preset(&id),
             Msg::SavePresets => self.save_presets(),
             Msg::LayoutToggle => self.layout_open = !self.layout_open,
-            Msg::DiagToggle => self.diagnostics_open = !self.diagnostics_open,
+            Msg::DiagToggle => {
+                self.diag_open = !self.diag_open;
+                self.record("diag.drawer", json!({ "open": self.diag_open, "auto": false }));
+            }
             Msg::DiagPick(index) => self.locate_diagnostic(index),
             Msg::FindToggle => self.find_open = !self.find_open,
             Msg::Query(query) => self.query = query,
@@ -1612,6 +1674,7 @@ impl Default for App {
             editor_follow: None,
             editor_step: None,
             editor_offset: None,
+            diag_open: false,
             layout_drafts: Default::default(),
             layout_errors: Default::default(),
             layout_open: false,

@@ -6,7 +6,7 @@ author: [codex]
 created_at: 2026-12-04T03:25:18Z
 updated_at: 2026-12-04T03:34:10Z
 plan_revision: 2
-current_step: 3
+current_step: 4
 total_steps: 6
 depends_on: [PLAN-001, PLAN-002, PLAN-003, PLAN-004]
 affects: [auto-pub]
@@ -119,7 +119,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
   - owner_stage 为 work，依赖 T-01。修改 `app_view.rs`、`app.rs` 与相关几何和锚点接线。在 `app_script.rs` 补单块双向高亮回放，完成 V-01、V-05，记录实际视口、范围及出现号。G-01 修复接入前使用现有 Windows 滚动兼容路径，实测定位和高亮。对应 AC-01。
 - [x] T-03 接通单窗版式工作区
   - owner_stage 为 work，依赖 T-02。复用 `presets.rs` 校验和保存路径，更新方案控件及排版提交，按 V-02 核对源稿、页宽或栏结构和重开的方案文件。对应 AC-02。
-- [ ] T-04 改造诊断抽屉和排版状态
+- [x] T-04 改造诊断抽屉和排版状态
   - owner_stage 为 work，依赖 T-02。更新 `diagnostics_panel` 与诊断定位的显示状态，通过 V-03 核对当前版诊断和旧页。对应 AC-03。
 - [ ] T-05 改造 PDF 导出弹窗
   - owner_stage 为 work，依赖 T-03、T-04。在 `app.rs`、`app_view.rs` 的真实导出入口绑定弹窗和当前产物，保留写入前核对。在 `app_script.rs` 接入 V-04 和新截图，回放成功、警告、取消、过期、阻塞和覆盖拒绝。对应 AC-04。
@@ -137,6 +137,8 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 2026-12-04 T-02 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-03。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`。V-01 12 项、V-05 的 5 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §7；正文选区驱动的标记和跨块选区因 G-04 保持待完成，125% / 150% DPI 未测。
 
 2026-12-04 T-03 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-04。V-02 的 7 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §8。
+
+2026-12-04 T-04 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-05。V-03 的 9 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §9。
 
 ## 10. 待澄清事项
 
