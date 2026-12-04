@@ -139,6 +139,8 @@ struct ExportCheck {
     manifest_hash: String,
     blocked: Option<String>,
     warnings: Vec<String>,
+    /// 打开弹窗时的出版检查（名称、结论、依据）。
+    checks: Vec<Value>,
 }
 
 /// 当前显示版本的 PDF 字节（按导出请求取回）。
@@ -536,7 +538,10 @@ impl App {
             return;
         }
         let preset = self.selected_preset();
-        self.export = None;
+        // 弹窗确认的是打开时的方案：切方案让这次确认失效，关闭并提示重开。
+        if self.export.is_some() {
+            self.export_stop("版式方案已切换".into());
+        }
         self.layout_drafts.clear();
         self.layout_errors.clear();
         self.preview.set_preset(&preset.template, params_of(&preset), Some(&self.doc.text));
@@ -949,8 +954,9 @@ impl App {
         match &self.export {
             None => Value::Null,
             Some(check) => json!({ "docRevision": check.doc_revision, "dirty": check.dirty, "preset": check.preset, "displayRevision": check.display_revision,
-                "blocked": check.blocked, "pdfHash": check.pdf_hash, "manifestHash": check.manifest_hash, "pages": check.pages, "warnings": check.warnings,
-                "pdfReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision) }),
+                "blocked": check.blocked, "pdfHash": check.pdf_hash, "manifestHash": check.manifest_hash, "pages": check.pages, "warnings": check.warnings, "checks": check.checks,
+                "pdfReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision),
+                "thumbReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision) && self.preview.page(1).is_some() }),
         }
     }
 
@@ -964,6 +970,7 @@ impl App {
         let blocked = (!self.preview.display_is_current())
             .then(|| format!("当前稿没有成功排版（{:?}），显示的是第 {display_revision} 版的旧页面", self.preview.status));
         let warnings = self.preview.diagnostics.iter().filter(|d| !d.is_error()).map(|d| d.text()).collect();
+        let checks = self.publish_checks();
         self.export = Some(ExportCheck {
             doc_revision: self.doc.revision,
             dirty: self.doc.is_dirty(),
@@ -974,6 +981,7 @@ impl App {
             manifest_hash,
             blocked,
             warnings,
+            checks,
         });
         if self.pdf.as_ref().map(|p| p.revision) != Some(display_revision) {
             self.pdf = None;
@@ -981,6 +989,51 @@ impl App {
         }
         self.notice = None;
         self.record("export.opened", self.export_json());
+    }
+
+    /// 弹窗里的出版检查：只用能核实的依据——当前修订的诊断与资源清单。
+    /// 引用没有专门的清单，「排版成功且无悬空引用」就是能证明的全部。
+    fn publish_checks(&self) -> Vec<Value> {
+        let diagnostics = &self.preview.diagnostics;
+        let has = |codes: &[&str]| diagnostics.iter().find(|d| codes.contains(&d.code.as_str()));
+        let manifest = self.preview.display.as_ref().map(|d| &d.manifest);
+        let array = |key: &str| manifest.and_then(|m| m.get(key)).and_then(|v| v.as_array());
+        let row = |name: &str, state: &str, detail: String| json!({ "name": name, "state": state, "detail": detail });
+        let mut checks = vec![];
+        checks.push(match has(&["E_REF_DANGLING", "E_CITE_AMBIGUOUS", "E_BIB_ENTRY"]) {
+            Some(d) => row("引用", "blocked", format!("{}：{}", d.code, Self::diag_text(d))),
+            None => row("引用", "pass", "当前修订排版成功，没有悬空引用".into()),
+        });
+        checks.push(match has(&["W_FONT_MISSING"]) {
+            Some(d) => row("字体", "warn", Self::diag_text(d)),
+            None => match (array("requestedFonts"), array("fontsUsed")) {
+                (Some(requested), used) => row("字体", "pass", format!(
+                    "请求的 {} 个字族都在 Typst 字体清单里；PDF 实际用到 {} 个",
+                    requested.len(),
+                    used.map_or(0, |used| used.len()))),
+                (None, _) => row("字体", "unknown", "资源清单里没有字体信息".into()),
+            },
+        });
+        checks.push(match has(&["E_RESOURCE_MISSING"]) {
+            Some(d) => row("图片", "blocked", Self::diag_text(d)),
+            None => match has(&["W_RESOURCE_MISSING", "W_RESOURCE_PATH_ILLEGAL"]) {
+                Some(d) => row("图片", "warn", Self::diag_text(d)),
+                None => match array("images") {
+                    Some(images) if !images.is_empty() => row("图片", "pass", format!("清单记录 {} 个图片，均带内容散列", images.len())),
+                    Some(_) => row("图片", "unknown", "稿件没有图片".into()),
+                    None => row("图片", "unknown", "资源清单里没有图片信息".into()),
+                },
+            },
+        });
+        let others: Vec<String> = diagnostics
+            .iter()
+            .filter(|d| !d.is_error() && !matches!(d.code.as_str(), "W_FONT_MISSING" | "W_RESOURCE_MISSING" | "W_RESOURCE_PATH_ILLEGAL"))
+            .map(|d| format!("{}：{}", d.code, Self::diag_text(d)))
+            .collect();
+        if !others.is_empty() {
+            checks.push(row("其他警告", "warn", others.join("；")));
+        }
+        checks
     }
 
     /// 确认写入前重新核对稿件、方案、排版结果与 PDF 字节。

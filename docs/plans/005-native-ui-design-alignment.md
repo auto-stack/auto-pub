@@ -6,7 +6,7 @@ author: [codex]
 created_at: 2026-12-04T03:25:18Z
 updated_at: 2026-12-04T03:34:10Z
 plan_revision: 2
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-001, PLAN-002, PLAN-003, PLAN-004]
 affects: [auto-pub]
@@ -121,7 +121,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
   - owner_stage 为 work，依赖 T-02。复用 `presets.rs` 校验和保存路径，更新方案控件及排版提交，按 V-02 核对源稿、页宽或栏结构和重开的方案文件。对应 AC-02。
 - [x] T-04 改造诊断抽屉和排版状态
   - owner_stage 为 work，依赖 T-02。更新 `diagnostics_panel` 与诊断定位的显示状态，通过 V-03 核对当前版诊断和旧页。对应 AC-03。
-- [ ] T-05 改造 PDF 导出弹窗
+- [x] T-05 改造 PDF 导出弹窗
   - owner_stage 为 work，依赖 T-03、T-04。在 `app.rs`、`app_view.rs` 的真实导出入口绑定弹窗和当前产物，保留写入前核对。在 `app_script.rs` 接入 V-04 和新截图，回放成功、警告、取消、过期、阻塞和覆盖拒绝。对应 AC-04。
 - [ ] T-06 原生回放与图稿复审
   - owner_stage 为 review，依赖 T-01～T-05。执行 `cargo test --release`、`node --test tests/session.test.mjs`，按 004 原生入口和本计划 V-01～V-05 核对证据。复审 SD-01、SD-02 与实测一致后交付。对应 AC-05。
@@ -139,6 +139,8 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 2026-12-04 T-03 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-04。V-02 的 7 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §8。
 
 2026-12-04 T-04 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-05。V-03 的 9 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §9。
+
+2026-12-04 T-05 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-06。V-04 的 10 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §10；弹窗初始焦点与 Tab 顺序未验证。
 
 ## 10. 待澄清事项
 

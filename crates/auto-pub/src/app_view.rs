@@ -3,6 +3,7 @@
 
 use super::*;
 use auto_ui_runtime::ui::code_editor;
+use auto_ui_runtime::ui::view::{PopoverAnchor, PopoverPlacement};
 
 /// 当前修订不能导出时的导出按钮样式；按钮仍可点，用来说明原因。
 const PRIMARY_OFF: &str = "bg-neutral-300 text-neutral-600 rounded-md px-4 py-1.5 text-sm";
@@ -32,11 +33,100 @@ impl App {
     pub(crate) fn app_view(&self) -> View<Msg> {
         let geometry = self.geometry();
         let body = if self.workspace_layout { self.layout_view(geometry) } else { self.writing_view(geometry) };
-        View::col()
+        let base = View::col()
             .style("h-full gap-0 bg-[#f4f3ec] text-neutral-900")
             .child(self.top_bar())
             .child(body)
             .child(self.status_bar())
+            .build();
+        // 导出弹窗：全窗口遮罩的模态层，Esc 或点遮罩关闭（等同取消）。
+        if self.export.is_some() {
+            View::Popover {
+                anchor: PopoverAnchor::Widget(Box::new(base)),
+                content: Box::new(self.export_modal()),
+                placement: PopoverPlacement::Modal,
+                open: true,
+                on_dismiss: Some(Msg::ExportClose),
+            }
+        } else {
+            base
+        }
+    }
+
+    /// 导出弹窗：左侧是确认字段与出版检查，右侧是将要保存的 PDF 的真实首页。
+    fn export_modal(&self) -> View<Msg> {
+        let Some(check) = &self.export else { return View::col().style("w-0 h-0").build() };
+        let preset_name = self.presets.selected().map(|p| p.name.clone()).unwrap_or_default();
+        let stem = self.doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "未命名".into());
+        let ready = check.blocked.is_none() && self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision);
+        let field = |label: &str, value: &str| {
+            View::row()
+                .spacing(12)
+                .style("items-center")
+                .child(text(label, "w-16 shrink-0 text-xs text-neutral-600"))
+                .child(text(value.to_string(), "flex-1 border border-neutral-300 rounded-md px-2 py-1 text-sm text-neutral-900"))
+                .build()
+        };
+        let mut left: Vec<View<Msg>> = vec![
+            text("确认导出的内容", "text-xs font-bold text-neutral-900"),
+            field("版式", &preset_name),
+            field("源稿版本", &format!("第 {} 版 · {}", check.doc_revision, if check.dirty { "含未保存的修改" } else { "已保存" })),
+            field("页数", &format!("{} 页", check.pages)),
+            field("文件名", &format!("{stem}.pdf")),
+            text("保存位置在确认后用系统对话框选择。", "text-[11px] text-neutral-500"),
+            text("出版检查", "text-xs font-bold text-neutral-900"),
+        ];
+        for item in &check.checks {
+            let (mark, mark_style) = match item["state"].as_str() {
+                Some("pass") => ("✓", "text-emerald-700"),
+                Some("warn") => ("!", "text-amber-700"),
+                Some("blocked") => ("×", "text-red-700"),
+                _ => ("—", "text-neutral-500"),
+            };
+            left.push(View::row()
+                .spacing(8)
+                .style("items-start")
+                .child(text(mark, &format!("w-4 shrink-0 text-sm font-bold {mark_style}")))
+                .child(View::col()
+                    .spacing(1)
+                    .style("flex-1 min-w-0")
+                    .child(text(item["name"].as_str().unwrap_or("").to_string(), "text-xs font-bold text-neutral-900"))
+                    .child(text(item["detail"].as_str().unwrap_or("").to_string(), "text-[11px] text-neutral-600"))
+                    .build())
+                .build());
+        }
+        let (status, status_style) = match (&check.blocked, ready) {
+            (Some(reason), _) => (format!("不能保存：{reason}"), "text-xs text-red-700"),
+            (None, false) => ("正在取回 PDF…".to_string(), "text-xs text-neutral-500"),
+            (None, true) => (format!("PDF 已就绪，散列 {}…", check.pdf_hash.chars().take(12).collect::<String>()), "text-xs text-emerald-800"),
+        };
+        left.push(text(status, status_style));
+
+        let thumb = match self.preview.page(1).filter(|_| ready) {
+            Some(image) => View::image_styled(image.data_url.to_string(), "w-[250px] border border-neutral-300 shadow"),
+            None => View::col().style("w-[250px] h-[330px] bg-neutral-100 items-center justify-center").child(text("缩略图载入中…", "text-xs text-neutral-500")).build(),
+        };
+        let thumb_caption = if ready { format!("第 1 页，共 {} 页；与将要保存的 PDF 是同一产物", check.pages) } else { "将要保存的 PDF 的首页".to_string() };
+        let right = View::col().spacing(6).style("items-center").child(thumb).child(text(thumb_caption, "text-[11px] text-neutral-600 w-[250px]")).build();
+
+        let mut footer = View::row().spacing(8).style("items-center justify-end").child(fill());
+        match &check.blocked {
+            Some(_) => footer = footer.child(View::button_styled("关闭".to_string(), Msg::ExportClose, PRIMARY_OFF)),
+            None => footer = footer
+                .child(View::button_styled("取消".to_string(), Msg::ExportClose, "text-neutral-900 border border-neutral-400 rounded-md px-4 py-1.5 text-sm"))
+                .child(View::button_styled("保存 PDF…".to_string(), Msg::ExportConfirm, if ready { PRIMARY } else { PRIMARY_OFF })),
+        }
+        View::col()
+            .style("w-[760px] gap-0 bg-white rounded-lg border border-neutral-300 shadow-xl")
+            .child(
+                View::row().spacing(8).style("items-center px-5 py-3 border-b border-neutral-300")
+                    .child(text("导出 PDF", "text-base font-bold text-neutral-900"))
+                    .child(fill())
+                    .child(tool("×", false, Msg::ExportClose))
+                    .build(),
+            )
+            .child(View::row().spacing(20).style("items-start p-5").child(View::col().spacing(8).style("flex-1 min-w-0").children(left).build()).child(right).build())
+            .child(View::col().style("px-5 py-3 border-t border-neutral-300").child(footer.build()).build())
             .build()
     }
 

@@ -194,6 +194,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "v05" => stage_v05(&ctx),
         "v02" => stage_v02(&ctx),
         "v03" => stage_v03(&ctx),
+        "v04" => stage_v04(&ctx),
         "caret" => stage_caret(&ctx),
         _ => stage_main(&ctx),
     }
@@ -1545,5 +1546,173 @@ zz_unknown_key: 1").lines().position(|l| l.contains("zz_unknown_key")).map(|l| l
 
     let pass = checks.iter().all(|c| c["pass"] == true);
     ctx.log("v03.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.command(Cmd::Exit);
+}
+
+fn export_snapshot(ctx: &Ctx) -> Value {
+    get(&ctx.shared, |s| json!({ "export": s.state["export"], "modalOpen": !s.state["export"].is_null() }))
+}
+
+/// 打开导出弹窗并等 PDF 与缩略图就绪。
+fn open_export(ctx: &Ctx) -> Value {
+    ctx.command(Cmd::ExportStart);
+    wait(&ctx.shared, |s| s.state["export"]["pdfReady"] == json!(true) || s.state["export"]["blocked"].is_string(), 30_000);
+    std::thread::sleep(Duration::from_millis(900));
+    export_snapshot(ctx)
+}
+
+/// 点「保存 PDF…」并在系统对话框里应答。返回（是否出现对话框，应答结果）。
+fn confirm_export(ctx: &Ctx, thread: u32, target: &Path, accept: bool) -> (bool, String) {
+    ctx.command(Cmd::ExportConfirm);
+    let mut found = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if wininput::find_dialog(thread).is_some() {
+            found = true;
+            break;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(900));
+    let outcome = if found {
+        let path = target.to_string_lossy().into_owned();
+        wininput::answer_dialog(thread, accept, accept.then_some(path.as_str()))
+    } else {
+        "not-found".into()
+    };
+    (found, outcome)
+}
+
+fn export_finished(ctx: &Ctx, before: usize) {
+    wait(&ctx.shared, move |s| {
+        let done = s.events.iter().filter(|e| matches!(e["kind"].as_str(), Some("export.written") | Some("export.failed") | Some("export.stopped") | Some("export.cancelled"))).count();
+        done > before && s.state["export"].is_null()
+    }, 20_000);
+    std::thread::sleep(Duration::from_millis(300));
+}
+
+/// V-04：导出弹窗。成功、警告、阻塞、确认期间变化、取消与拒绝覆盖。
+fn stage_v04(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let thread = wininput::thread_of(hwnd);
+    let dir = ctx.out.join("export");
+    let _ = std::fs::create_dir_all(&dir);
+    let source = get(&ctx.shared, |s| s.editor_text.clone());
+    let warning = source.replace("date: 2026-11-22", "date: 2026-11-22\nzz_unknown_key: 1");
+    let missing = format!("{source}\n\n![缺图](assets/zz-not-there.svg)\n");
+    let mut checks = Vec::new();
+
+    // 成功：弹窗绑定当前方案、修订与产物；写出的文件与确认的预览 PDF 散列一致。
+    let modal = open_export(ctx);
+    ctx.shot("v04-01-modal.png");
+    let states: Vec<String> = modal["export"]["checks"].as_array().map(|a| a.iter().filter_map(|c| c["state"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+    checks.push(json!({ "check": "成功时弹窗显示字段、检查与缩略图", "pass": modal["modalOpen"] == true && modal["export"]["blocked"].is_null() && modal["export"]["pdfReady"] == true
+        && modal["export"]["thumbReady"] == true && states.iter().all(|s| s == "pass" || s == "unknown") && modal["export"]["preset"] == "academic-2col", "modal": modal }));
+    let target = dir.join("paper.pdf");
+    let _ = std::fs::remove_file(&target);
+    let before = count(&ctx.shared, "export.written") + count(&ctx.shared, "export.failed") + count(&ctx.shared, "export.stopped") + count(&ctx.shared, "export.cancelled");
+    let (found, outcome) = confirm_export(ctx, thread, &target, true);
+    export_finished(ctx, before);
+    let written = last(&ctx.shared, "export.written");
+    let file_hash = sha256_file(&target);
+    checks.push(json!({ "check": "写出的 PDF 与确认的预览一致", "pass": found && written.as_ref().and_then(|w| w["ok"].as_bool()).unwrap_or(false)
+        && written.as_ref().map(|w| w["sha256"].as_str().map(str::to_string)).flatten() == file_hash.clone() && file_hash.as_deref() == modal["export"]["pdfHash"].as_str(),
+        "dialogFound": found, "outcome": outcome, "written": written, "fileHash": file_hash, "confirmed": modal["export"]["pdfHash"], "outcome": outcome }));
+
+    // Esc 关闭弹窗，等同取消。
+    let modal = open_export(ctx);
+    let before = count(&ctx.shared, "export.written");
+    wininput::post_key(hwnd, 0x1B, false);
+    let closed = wait(&ctx.shared, |s| s.state["export"].is_null(), 5000);
+    std::thread::sleep(Duration::from_millis(500));
+    checks.push(json!({ "check": "Esc 关闭弹窗且不写文件", "pass": modal["modalOpen"] == true && closed && count(&ctx.shared, "export.written") == before, "modal": modal }));
+
+    // 取消路径选择：系统对话框返回空，不写文件。
+    let cancelled_target = dir.join("cancelled.pdf");
+    let _ = std::fs::remove_file(&cancelled_target);
+    let modal = open_export(ctx);
+    let before = count(&ctx.shared, "export.cancelled");
+    let (found, outcome) = confirm_export(ctx, thread, &cancelled_target, false);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "export.cancelled").count() > before, 10_000);
+    std::thread::sleep(Duration::from_millis(400));
+    checks.push(json!({ "check": "取消路径选择不写文件", "pass": found && !cancelled_target.exists() && get(&ctx.shared, |s| s.state["export"].is_null()),
+        "dialogFound": found, "outcome": outcome, "exists": cancelled_target.exists(), "modal": modal }));
+
+    // 拒绝覆盖：目标已存在，系统覆盖提示选「否」再取消，目标散列不变。
+    let kept = dir.join("kept.pdf");
+    let _ = std::fs::write(&kept, b"existing content that must survive\n");
+    let kept_hash = sha256_file(&kept);
+    let refused = export_pdf_overwrite(ctx, thread, &kept, false);
+    let kept_after = sha256_file(&kept);
+    checks.push(json!({ "check": "拒绝覆盖保持目标文件", "pass": refused["promptSeen"] == true && kept_hash.is_some() && kept_hash == kept_after, "refused": refused, "before": kept_hash, "after": kept_after }));
+    // 同意覆盖：换成一个真实 PDF，散列等于当时的预览。
+    let accepted = export_pdf_overwrite(ctx, thread, &kept, true);
+    let kept_hash = sha256_file(&kept);
+    let last_written = last(&ctx.shared, "export.written");
+    checks.push(json!({ "check": "同意覆盖写出当前 PDF", "pass": accepted["promptSeen"] == true && kept_hash.is_some() && kept_hash.as_deref() == last_written.as_ref().and_then(|w| w["sha256"].as_str()),
+        "accepted": accepted, "fileHash": kept_hash, "written": last_written }));
+
+    // 可识别警告：检查项列出警告，仍可确认导出。
+    let warned = ctx.edit(warning);
+    let modal = open_export(ctx);
+    ctx.shot("v04-02-warning.png");
+    let warn_item = modal["export"]["checks"].as_array().and_then(|a| a.iter().find(|c| c["state"] == "warn")).cloned();
+    let target = dir.join("warn.pdf");
+    let _ = std::fs::remove_file(&target);
+    let before = count(&ctx.shared, "export.written") + count(&ctx.shared, "export.failed") + count(&ctx.shared, "export.stopped") + count(&ctx.shared, "export.cancelled");
+    let (found, outcome) = confirm_export(ctx, thread, &target, true);
+    export_finished(ctx, before);
+    let file_hash = sha256_file(&target);
+    checks.push(json!({ "check": "警告有真实来源且可确认", "pass": warned.as_ref().and_then(|w| w["status"].as_str()) == Some("Warning") && warn_item.is_some()
+        && warn_item.as_ref().and_then(|w| w["detail"].as_str()).is_some_and(|d| d.contains("W_FRONTMATTER_UNKNOWN_KEY"))
+        && found && file_hash.is_some() && file_hash.as_deref() == modal["export"]["pdfHash"].as_str(), "settled": warned, "warn": warn_item, "outcome": outcome, "fileHash": file_hash }));
+
+    // 阻塞：缺图时当前修订没有成功排版，弹窗只有关闭。
+    let blocked = ctx.edit(missing);
+    let modal = open_export(ctx);
+    ctx.shot("v04-03-blocked.png");
+    let blocked_target = dir.join("blocked.pdf");
+    let _ = std::fs::remove_file(&blocked_target);
+    let before = count(&ctx.shared, "export.stopped");
+    let (found, outcome) = confirm_export(ctx, thread, &blocked_target, true);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "export.stopped").count() > before, 10_000);
+    std::thread::sleep(Duration::from_millis(400));
+    let image_check = modal["export"]["checks"].as_array().and_then(|a| a.iter().find(|c| c["name"] == "图片")).cloned();
+    checks.push(json!({ "check": "阻塞时不写入", "pass": blocked.as_ref().and_then(|b| b["status"].as_str()) == Some("Error") && modal["export"]["blocked"].is_string()
+        && image_check.as_ref().and_then(|c| c["state"].as_str()) == Some("blocked") && !found && !blocked_target.exists(), "settled": blocked, "modal": modal, "imageCheck": image_check, "dialogFound": found, "outcome": outcome }));
+
+    // 确认期间改正文：核对失败，系统对话框不弹，目标不存在。
+    let fixed = ctx.edit(source.clone());
+    let raced = dir.join("raced.pdf");
+    let _ = std::fs::remove_file(&raced);
+    let modal = open_export(ctx);
+    let rev = ctx.layout_revision();
+    ctx.command(Cmd::SetText(format!("{source}\n\n补记：导出确认之前又改了。\n")));
+    let after_edit = ctx.wait_settled_after(rev, 180_000);
+    let before = count(&ctx.shared, "export.stopped");
+    let (found, outcome) = confirm_export(ctx, thread, &raced, true);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "export.stopped").count() > before, 10_000);
+    std::thread::sleep(Duration::from_millis(400));
+    let stopped = last(&ctx.shared, "export.stopped");
+    checks.push(json!({ "check": "确认期间改正文则关闭本次写入", "pass": fixed.is_some() && after_edit.is_some() && !found && !raced.exists()
+        && stopped.as_ref().and_then(|s| s["reason"].as_str()).is_some_and(|r| r.contains("稿件在确认前被修改")) && get(&ctx.shared, |s| s.state["export"].is_null()),
+        "modal": modal, "stopped": stopped, "dialogFound": found, "outcome": outcome }));
+
+    // 确认期间切方案：同样是身份失效。
+    let modal = open_export(ctx);
+    let before = count(&ctx.shared, "export.stopped");
+    let switched = ctx.switch("academic-1col");
+
+    let preset_target = dir.join("preset.pdf");
+    let _ = std::fs::remove_file(&preset_target);
+    let (found, outcome) = confirm_export(ctx, thread, &preset_target, true);
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "export.stopped").count() > before, 10_000);
+    std::thread::sleep(Duration::from_millis(300));
+    let stopped = last(&ctx.shared, "export.stopped");
+    checks.push(json!({ "check": "确认期间切方案则关闭本次写入", "pass": modal["export"]["preset"] == "academic-2col" && switched.is_some() && !found && !preset_target.exists()
+        && stopped.as_ref().and_then(|s| s["reason"].as_str()).is_some_and(|r| r.contains("版式方案已切换")), "modal": modal, "stopped": stopped, "dialogFound": found, "outcome": outcome }));
+
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("v04.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
     ctx.command(Cmd::Exit);
 }
