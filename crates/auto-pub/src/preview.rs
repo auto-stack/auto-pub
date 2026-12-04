@@ -73,6 +73,8 @@ pub struct Display {
     pub manifest_hash: String,
     pub pdf_hash: String,
     pub timings: serde_json::Value,
+    /// 排版所用资源清单：源稿与模板散列、图片、字体及生效的版式配置。
+    pub manifest: serde_json::Value,
 }
 
 impl Display {
@@ -412,6 +414,7 @@ impl PreviewModel {
                     manifest_hash: display.manifest_hash,
                     pdf_hash: display.pdf_hash,
                     timings: display.timings,
+                    manifest: display.manifest,
                 });
                 if changed {
                     // 版本换代：旧版本页图整体失效，缓存只保留当前版本。
@@ -635,4 +638,6 @@ struct DisplayRaw {
     pdf_hash: String,
     #[serde(default)]
     timings: serde_json::Value,
+    #[serde(default)]
+    manifest: serde_json::Value,
 }

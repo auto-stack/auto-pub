@@ -179,16 +179,44 @@ impl App {
         column.build()
     }
 
-    /// 版式工作区：左侧方案与字段，右侧是同一页面视口。字段编辑在 T-03 接入。
+    /// 版式工作区：左侧方案与字段，右侧是同一页面视口。字段合法时才写入方案并重排。
     fn layout_view(&self, geometry: Geometry) -> View<Msg> {
-        let mut items = vec![text("版式方案", "text-base font-bold")];
-        for preset in &self.presets.presets {
-            let on = self.presets.selected == preset.id;
-            items.push(View::button_styled(format!("{}{}", if on { "● " } else { "○ " }, preset.name), Msg::Preset(preset.id.clone()), if on { ROW_ON } else { ROW }));
+        let preset = self.selected_preset();
+        let effective = |key: &str| self.preview.display.as_ref().and_then(|d| d.manifest["config"][key].as_str()).map(str::to_string);
+        let mut items: Vec<View<Msg>> = vec![text("版式方案", "text-base font-bold"), text(format!("模板：{}（{} · {}）", preset.name, preset.template, preset.template_version), "text-xs text-neutral-700")];
+        for p in &self.presets.presets {
+            let on = self.presets.selected == p.id;
+            items.push(View::button_styled(format!("{}{}", if on { "● " } else { "○ " }, p.name), Msg::Preset(p.id.clone()), if on { ROW_ON } else { ROW }));
         }
-        let params = self.selected_preset().params;
-        let shown = if params.is_empty() { "模板默认".to_string() } else { params.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("，") };
-        items.push(text(format!("参数：{shown}"), "text-xs text-neutral-700"));
+
+        // 文本字段：留空沿用模板默认值；非法值就地提示，不发起排版。
+        for (key, label, placeholder) in [("paper", "纸张", "a4 / a5 / iso-b5 / us-letter / 16:9"), ("fontSize", "字号", "如 11pt")] {
+            let shown = self.layout_drafts.get(key).or_else(|| preset.params.get(key)).cloned().unwrap_or_default();
+            let overridden = preset.params.contains_key(key);
+            items.push(text(format!("{label}{}", if overridden { "（已覆盖默认值）" } else { "" }), "text-xs text-neutral-700"));
+            let error_style = if self.layout_errors.contains_key(key) { "border-red-600" } else { BORDER };
+            let input_style = format!("w-full border rounded-md text-neutral-900 px-2 py-1 {error_style}");
+            items.push(
+                View::input(placeholder).value(shown).on_text(move |value| Msg::LayoutField(key.to_string(), value)).style(&input_style).build(),
+            );
+            if let Some(error) = self.layout_errors.get(key) {
+                items.push(text(format!("不能应用：{error}"), "text-xs text-red-700"));
+            } else {
+                items.push(text(format!("当前排版：{}", effective(if key == "fontSize" { "font_size" } else { "paper" }).unwrap_or_else(|| "—".into())), "text-[11px] text-neutral-500"));
+            }
+        }
+
+        // 栏数：按钮选择。
+        let columns = self.layout_drafts.get("columns").or_else(|| preset.params.get("columns")).cloned().unwrap_or_else(|| effective("columns").unwrap_or_default());
+        let mut row = View::row().spacing(6);
+        for n in ["1", "2", "3"] {
+            row = row.child(tool(&format!("{n} 栏"), columns == n, Msg::LayoutField("columns".to_string(), n.to_string())));
+        }
+        items.push(text(format!("栏数{}", if preset.params.contains_key("columns") { "（已覆盖默认值）" } else { "" }), "text-xs text-neutral-700"));
+        items.push(row.build());
+        if let Some(error) = self.layout_errors.get("columns") {
+            items.push(text(format!("不能应用：{error}"), "text-xs text-red-700"));
+        }
         items.push(btn("保存为默认方案", Msg::SavePresets));
         let left = View::col().spacing(8).style("w-[320px] shrink-0 h-full p-4 border-r bg-[#faf9f4]").children(items).build();
         View::row().style("flex-1 min-h-0 w-full").child(left).child(self.preview_column(Geometry { nav_w: 0.0, editor_w: 320.0, ..geometry })).build()

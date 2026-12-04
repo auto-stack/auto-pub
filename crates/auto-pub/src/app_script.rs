@@ -192,6 +192,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "memory" => stage_memory(&ctx),
         "v01" => stage_v01(&ctx),
         "v05" => stage_v05(&ctx),
+        "v02" => stage_v02(&ctx),
         "caret" => stage_caret(&ctx),
         _ => stage_main(&ctx),
     }
@@ -1323,3 +1324,113 @@ fn stage_caret(ctx: &Ctx) {
     ctx.shot("caret-2.png");
     ctx.command(Cmd::Exit);
 }
+
+/// 版式工作区的观测量：生效配置、页宽，以及落在页面右半边的块数（栏结构）。
+fn layout_observed(ctx: &Ctx) -> Value {
+    let state = get(&ctx.shared, |s| s.state.clone());
+    let width = state["layout"]["pageWidth"].as_f64().unwrap_or(0.0);
+    let origins = state["origins"].as_array().cloned().unwrap_or_default();
+    let right = origins.iter().filter(|o| o["x"].as_f64().unwrap_or(0.0) > width / 2.0).count();
+    json!({ "preset": state["preset"], "effective": state["layout"]["effective"], "params": state["layout"]["params"], "pageWidth": width, "blocksRightHalf": right,
+        "layoutRevision": state["layoutRevision"], "status": state["status"], "errors": state["layout"]["errors"], "dirty": state["dirty"] })
+}
+
+/// 改一个版式字段；字段合法且改变了参数时等新版排版结束。
+fn set_layout_field(ctx: &Ctx, key: &str, value: &str) -> Option<Value> {
+    let before = count(&ctx.shared, "layout.field");
+    let rev = ctx.layout_revision();
+    ctx.command(Cmd::LayoutField(key.to_string(), value.to_string()));
+    wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "layout.field").count() > before, 8000);
+    std::thread::sleep(Duration::from_millis(300));
+    let event = last(&ctx.shared, "layout.field");
+    if event.as_ref().and_then(|e| e["changed"].as_bool()).unwrap_or(false) {
+        ctx.wait_settled_after(rev, 180_000)?;
+        ctx.wait_loaded(60_000);
+    }
+    event
+}
+
+/// V-02：单窗版式工作区。切换两套方案、改合法与非法字段、保存方案并重开。
+fn stage_v02(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let paper = ctx.out.join("paper").join("paper.ad");
+    let hash_before = sha256_file(&paper);
+    let mut checks = Vec::new();
+    ctx.command(Cmd::Workspace(true));
+    std::thread::sleep(Duration::from_millis(900));
+    ctx.shot("v02-01-layout-two-column.png");
+    let two = layout_observed(ctx);
+
+    let switched = ctx.switch("academic-1col");
+    std::thread::sleep(Duration::from_millis(500));
+    ctx.shot("v02-02-one-column.png");
+    let one = layout_observed(ctx);
+    checks.push(json!({ "check": "切换方案改变栏结构", "pass": two["blocksRightHalf"].as_u64().unwrap_or(0) > 0 && one["blocksRightHalf"].as_u64() == Some(0)
+        && two["effective"]["columns"] != one["effective"]["columns"], "two": two, "one": one, "settled": switched.as_ref().map(|s| s["status"].clone()) }));
+
+    let a5 = set_layout_field(ctx, "paper", "a5");
+    let after_a5 = layout_observed(ctx);
+    ctx.shot("v02-03-a5.png");
+    checks.push(json!({ "check": "合法纸张 a5 改变页宽", "pass": after_a5["pageWidth"].as_f64().unwrap_or(0.0) > 400.0 && after_a5["pageWidth"].as_f64().unwrap_or(0.0) < 450.0
+        && after_a5["effective"]["paper"] == "a5" && after_a5["status"] == "Success", "field": a5, "observed": after_a5 }));
+    let font = set_layout_field(ctx, "fontSize", "11pt");
+    let after_font = layout_observed(ctx);
+    checks.push(json!({ "check": "合法字号 11pt", "pass": after_font["status"] == "Success" && after_font["effective"]["fontSize"] == "11pt", "field": font, "observed": after_font }));
+
+    // 非法值：就地提示，不发起排版请求。
+    let rev = ctx.layout_revision();
+    let bad_paper = set_layout_field(ctx, "paper", "us-legal");
+    std::thread::sleep(Duration::from_millis(1200));
+    let after_bad = layout_observed(ctx);
+    ctx.shot("v02-04-invalid-paper.png");
+    let bad_columns = set_layout_field(ctx, "columns", "9");
+    std::thread::sleep(Duration::from_millis(800));
+    let after_bad_columns = layout_observed(ctx);
+    checks.push(json!({ "check": "非法字段不发排版请求", "pass": bad_paper.as_ref().and_then(|e| e["valid"].as_bool()) == Some(false)
+        && bad_columns.as_ref().and_then(|e| e["valid"].as_bool()) == Some(false)
+        && after_bad["layoutRevision"].as_u64() == Some(rev) && after_bad_columns["layoutRevision"].as_u64() == Some(rev)
+        && after_bad["errors"]["paper"].is_string() && after_bad_columns["errors"]["columns"].is_string(), "paper": bad_paper, "columns": bad_columns,
+        "revisionBefore": rev, "observed": after_bad_columns }));
+
+    // 留空回到模板默认值。
+    let cleared = set_layout_field(ctx, "paper", "");
+    let after_clear = layout_observed(ctx);
+    checks.push(json!({ "check": "留空沿用模板默认", "pass": after_clear["pageWidth"].as_f64().unwrap_or(0.0) > 590.0 && after_clear["params"].get("paper").is_none()
+        && after_clear["status"] == "Success", "field": cleared, "observed": after_clear }));
+
+    // 源稿不被改写；切页签不写源稿。
+    let dirty = get(&ctx.shared, |s| s.state["dirty"].clone());
+    for layout in [false, true] {
+        ctx.command(Cmd::Workspace(layout));
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    let hash_after = sha256_file(&paper);
+    checks.push(json!({ "check": "源稿不被改写", "pass": hash_before.is_some() && hash_before == hash_after && dirty == json!(false), "before": hash_before, "after": hash_after, "dirty": dirty }));
+
+    // 保存方案，切到另一套，重开后恢复。
+    let columns = set_layout_field(ctx, "columns", "1");
+    let _ = columns;
+    ctx.command(Cmd::SavePresets);
+    let saved = wait(&ctx.shared, |s| s.events.iter().any(|e| e["kind"] == "presets.saved"), 8000);
+    let file = get(&ctx.shared, |s| s.state["layout"]["presetsFile"].as_str().map(str::to_string)).unwrap_or_default();
+    let raw = std::fs::read_to_string(&file).unwrap_or_default();
+    ctx.switch("academic-2col");
+    let before_other = layout_observed(ctx);
+    ctx.open(&paper);
+    ctx.wait_loaded(60_000);
+    ctx.command(Cmd::Workspace(true));
+    std::thread::sleep(Duration::from_millis(700));
+    let reopened = layout_observed(ctx);
+    ctx.shot("v02-05-reopened.png");
+    // 切到另一套方案后重开：恢复的是保存时选中的单栏方案及其参数，而不是重开前选中的双栏。
+    let same_params = before_other["params"] == json!({}) && reopened["params"] == json!({ "columns": "1", "fontSize": "11pt" });
+    checks.push(json!({ "check": "保存方案并重开可用", "pass": saved && file.ends_with("paper.autopub.json") && serde_json::from_str::<serde_json::Value>(&raw).ok().map(|v| v["selected"] == "academic-1col").unwrap_or(false)
+        && reopened["preset"] == "academic-1col" && same_params && reopened["effective"]["columns"].to_string() == "1" && reopened["status"] == "Success",
+        "file": file, "savedRaw": raw, "reopened": reopened }));
+
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("v02.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.command(Cmd::Exit);
+}
+

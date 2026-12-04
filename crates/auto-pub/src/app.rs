@@ -100,6 +100,7 @@ pub enum Msg {
     NavTab(bool),
     NarrowPane(bool),
     PageStep(i32),
+    LayoutField(String, String),
     ToPage,
     ToSource,
     PrevAnchor,
@@ -172,6 +173,7 @@ pub enum Cmd {
     NavTab(bool),
     Workspace(bool),
     NarrowPane(bool),
+    LayoutField(String, String),
     Reveal(u32, f32),
     DiagPick(usize),
     Diagnostics,
@@ -246,6 +248,9 @@ pub struct App {
     editor_step: Option<EditorStep>,
     /// 编辑器滚动偏移的估计值（内容空间像素）。
     editor_offset: Option<f32>,
+    /// 版式工作区里正在编辑的字段文本（尚未随方案保存）与各字段的校验错误。
+    layout_drafts: std::collections::BTreeMap<String, String>,
+    layout_errors: std::collections::BTreeMap<String, String>,
     layout_open: bool,
     diagnostics_open: bool,
     find_open: bool,
@@ -530,8 +535,48 @@ impl App {
         }
         let preset = self.selected_preset();
         self.export = None;
+        self.layout_drafts.clear();
+        self.layout_errors.clear();
         self.preview.set_preset(&preset.template, params_of(&preset), Some(&self.doc.text));
         self.record("preset.switch", json!({ "id": id, "name": preset.name, "params": preset.params, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty() }));
+    }
+
+    /// 版式工作区的字段：合法时写入当前方案的显式参数并重排；非法时就地提示，
+    /// 不发起排版。留空表示沿用模板默认值。
+    fn set_layout_field(&mut self, key: &str, value: &str) {
+        let Some(index) = self.presets.presets.iter().position(|p| p.id == self.presets.selected) else { return };
+        let template = self.presets.presets[index].template.clone();
+        let before = params_of(&self.presets.presets[index]).to_string();
+        let mut params = self.presets.presets[index].params.clone();
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            params.remove(key);
+        } else {
+            params.insert(key.to_string(), trimmed.to_string());
+        }
+        let verdict = auto_pub::presets::validate_params(&params, &template);
+        match &verdict {
+            Ok(()) => {
+                self.layout_errors.remove(key);
+                if trimmed.is_empty() {
+                    self.layout_drafts.remove(key);
+                } else {
+                    self.layout_drafts.insert(key.to_string(), trimmed.to_string());
+                }
+                self.presets.presets[index].params = params.clone();
+                self.export = None;
+                let changed = before != params_of(&self.presets.presets[index]).to_string();
+                // 正文不变也要带上源稿，才会产生新版本的排版。
+                self.preview.set_preset(&template, json!(params), Some(&self.doc.text));
+                self.record("layout.field", json!({ "key": key, "value": trimmed, "valid": true, "changed": changed, "params": params, "preset": self.presets.selected,
+                    "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "layoutRevisionBefore": self.preview.revision }));
+            }
+            Err(message) => {
+                self.layout_drafts.insert(key.to_string(), value.to_string());
+                self.layout_errors.insert(key.to_string(), message.clone());
+                self.record("layout.field", json!({ "key": key, "value": trimmed, "valid": false, "message": message, "params": self.presets.presets[index].params, "layoutRevision": self.preview.revision }));
+            }
+        }
     }
 
     fn save_presets(&mut self) {
@@ -1244,6 +1289,10 @@ impl App {
             "caretBlock": self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page })),
             "caretMarkerShown": self.caret_marker_shown(), "rangeHighlight": self.range_query.is_some(), "query": self.query,
             "editorFollow": self.editor_follow.is_some(), "caretY": code_editor::code_editor_with(EDITOR_KEY, |core| core.caret_rect()).flatten().map(|r| r.y) });
+        let config = self.preview.display.as_ref().and_then(|d| d.manifest.get("config")).cloned().unwrap_or(Value::Null);
+        let layout_json = json!({ "template": self.selected_preset().template, "templateVersion": self.selected_preset().template_version, "params": self.selected_preset().params,
+            "drafts": self.layout_drafts, "errors": self.layout_errors, "effective": { "paper": config["paper"], "columns": config["columns"], "fontSize": config["font_size"] },
+            "pageWidth": self.preview.display.as_ref().and_then(|d| d.pages.first()).map(|p| p.width), "presetsFile": self.doc.path.as_deref().map(auto_pub::presets::PresetsFile::path_for) });
         let caret_heading_json = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i))).map(|h| json!({ "id": h.id, "line0": h.line }));
         let mut state = json!({
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
@@ -1255,6 +1304,7 @@ impl App {
             "origins": self.preview.origins().iter().map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page, "x": o.x, "y": o.y })).collect::<Vec<_>>(),
             "displayIsCurrent": self.preview.display_is_current(), "sourcePath": self.preview.source_path, "zoom": self.zoom, "recoveryRoot": self.recovery.root(),
             "caretHeading": caret_heading_json,
+            "layout": layout_json,
             "ui": ui,
         });
         let mut shared = self.shared.lock().expect("shared");
@@ -1316,6 +1366,7 @@ impl App {
                 Cmd::NavTab(files) => self.on(Msg::NavTab(files)),
                 Cmd::Workspace(layout) => self.on(Msg::Workspace(layout)),
                 Cmd::NarrowPane(preview) => self.on(Msg::NarrowPane(preview)),
+                Cmd::LayoutField(key, value) => self.set_layout_field(&key, &value),
                 Cmd::Reveal(page, y) => self.reveal(page, y),
                 Cmd::DiagPick(index) => self.locate_diagnostic(index),
                 Cmd::Diagnostics => self.on(Msg::DiagToggle),
@@ -1432,6 +1483,7 @@ impl Component for App {
                 self.record("ui.nav", json!({ "open": self.nav_open }));
             }
             Msg::NavTab(files) => self.nav_tab_files = files,
+            Msg::LayoutField(key, value) => self.set_layout_field(&key, &value),
             Msg::NarrowPane(preview) => {
                 self.narrow_preview = preview;
                 self.record("ui.narrowPane", json!({ "preview": preview }));
@@ -1560,6 +1612,8 @@ impl Default for App {
             editor_follow: None,
             editor_step: None,
             editor_offset: None,
+            layout_drafts: Default::default(),
+            layout_errors: Default::default(),
             layout_open: false,
             diagnostics_open: false,
             find_open: false,
