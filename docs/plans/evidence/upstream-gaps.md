@@ -9,7 +9,7 @@
 | 编号 | 仓库 | 级别 | 现象 | 复现 | 建议修复位置 |
 | --- | --- | --- | --- | --- | --- |
 | G-01 | auto-ui | 阻断程序化滚动 | Rust 组件入口（`HostBackend::Iced.run`）没有程序化滚动通道。`View::scrollable().offset()` 的待处理队列只在桌面宿主会话路径排空（`ui/iced/renderer/host.rs:4733`）；`ScrollControllerBinding` 的意图队列同样不在该路径消费（`host.rs:4795`）。 | 组件里对 scrollable 设 `.offset((0.0, y))`，窗口内视口不动。AutoPub 目前用「向自身窗口投递 `WM_MOUSEWHEEL` + `on_scroll` 读回」绕行（`crates/auto-pub/src/app.rs` 的 `drive_scroll`）。 | `ui/iced/renderer/devtools.rs` 的 `TickWrap::update` 末尾排空 `drain_pending_scroll_offsets()` 并以 `iced::Task` 发出 `scroll_to`，与 `renderer/host.rs:4733` 同形。 |
-| G-02 | auto-ui | 阻断「中文输入 + 撤销」 | 输入法提交（`ImeCommit`）的文本不在撤销历史里：提交后按 Ctrl+Z 无效。 | `cargo test --release --test editor_ime`：`ime_commit_is_not_undoable_current_behaviour` 通过、`ime_commit_should_be_undoable`（忽略用例）失败。 | `ui/code_editor/core/mod.rs:1617` 的 `ImeCommit` 臂：`insert_string` 直接写缓冲，未形成可撤销事务。 |
+| G-02 | auto-ui | 阻断「中文输入 + 撤销」 | 输入法提交（`ImeCommit`）的文本不在撤销历史里：提交后按 Ctrl+Z 无效。 | `cargo test --release --test editor_ime`：`ime_commit_is_not_undoable_current_behaviour` 通过、`ime_commit_should_be_undoable`（忽略用例）失败。2026-12-05 用户用真实中文输入法人工复现：只写一行时 Ctrl+Z 无作用；回车换行再输入后 Ctrl+Z 回退，但有时删掉的是上一行的回车而不是刚提交的中文。 | `ui/code_editor/core/mod.rs:1617` 的 `ImeCommit` 臂：`insert_string` 直接写缓冲，未形成可撤销事务。 |
 | G-03 | auto-man / auto-down | 长文档不可实时预览 | Auto 模板求值耗时随篇幅超线性增长：4 页样稿 `timings.auto` 约 2.0 s，34 页样稿约 64.5 s（Typst 排版只需 0.7 s），每次修改都要等一分钟以上。 | `node tests/perf.mjs out.json`；记录见 [`003/perf.json`](003/perf.json) 的 `runs.long-30page.timingsFirst.auto.ms`。样稿由 `tests/harness.mjs` 的 `longSample()` 生成（`paper.ad` 正文重复 25 份，锚点加序号）。 | 分析 `templates/main.at` 求值的热点（是否对正文重复遍历），或对未变章节做增量求值。 |
 
 | G-04 | auto-ui | 阻断「选区 ↔ 页面块」双向高亮 | 组件入口的 `code_editor` 读不到选区两端（`code_editor_cursor` 只给光标和选中字节数），不能设置选区，也没有任意范围的高亮接口。 | `code_editor::code_editor_cursor(key)` 对任意选区只返回 `(行, 列, 字节数)`；`code_editor/core/mod.rs` 没有公开的选区方法。AutoPub 目前按光标所在块标记页面，用 `.search()` 着色范围首行。 | `ui/code_editor/core/mod.rs` 增加选区读写（如 `code_editor_selection` / `code_editor_set_selection`）和范围高亮；`AutodownEditor` 的 `doc_selection` 可作参考。005 T-01 发现。 |
@@ -45,5 +45,4 @@
 | 项 | 为什么需要人 | 怎么做 |
 | --- | --- | --- |
 | ~~125% / 150% DPI~~（2026-12-05 已完成） | 需要用户同意改系统显示缩放 | 用户同意后经「设置」应用切换到 125%、150%，两档的 `auto-pub.exe --auto --out <abs>/run --stage main` 与 `auto-pub-probe.exe --auto --out <abs>/run` 全部通过，见 [001 结果](001-results.md)、[004 结果](004-results.md) |
-| 真实输入法写入、提交、撤销 | 脚本无法合成微软拼音等真实输入法 | 运行 `target/release/auto-pub.exe`，在编辑器里用输入法写中文，按 Ctrl+Z / Ctrl+Y；G-02 修复前撤销预期无效 |
 | 真实 Linux 桌面上的启动与界面 | 005 只在 WSLg 上验证过：构建与测试通过，但启动 6 / 10 次自行退出（O-07），窗口内容未截图核实；`wininput` 在非 Windows 下是空实现，取证脚本不适用 | 在 Linux 桌面上按根 `README.md` 准备依赖并启动，看窗口是否稳定、内容是否渲染；多次启动记录 O-07 是否复现 |
