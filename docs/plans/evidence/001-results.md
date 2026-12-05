@@ -14,6 +14,9 @@ cargo build --release
 target/release/auto-pub-probe.exe --auto --out D:/autostack/auto-pub/probe/out/run-001-dpi200
 # 4) 脚本化取证：按 96 DPI 虚拟化运行（100%）
 target/release/auto-pub-probe.exe --auto --dpi-unaware --out D:/autostack/auto-pub/probe/out/run-001-dpi100
+# 125% / 150%：先把 Windows 显示缩放改成对应档位（2026-12-05 补测，分辨率 2560×1440）
+target/release/auto-pub-probe.exe --auto --out D:/autostack/auto-pub/probe/out/run-001-dpi125
+target/release/auto-pub-probe.exe --auto --out D:/autostack/auto-pub/probe/out/run-001-dpi150
 # 5) 手动探针（同一界面，无脚本）
 target/release/auto-pub-probe.exe
 # 6) 编辑器输入法契约与锚点几何单元测试
@@ -47,7 +50,7 @@ cargo test --release --lib
 | N-03 编辑 | 键入、撤销、重做 | 通过 | 通过 | `editor.keys`：3002→3006，4 次撤销回 3002，4 次重做回 3006；键入触发真实重排，撤销后 PDF 散列恢复为初版 |
 | N-03 对话框 | 打开/保存各确认与取消一次 | 4/4 通过 | 4/4 通过 | `dialog.result`：确认返回键入路径，取消返回空串 |
 | N-04 | 排版期间关闭并重开 | 通过 | 通过 | `close.reopen`：`released: true`，Python 排版进程退出，重开后新进程并重新出页 |
-| N-02 DPI 125% / 150% | — | **未测** | — | 本机无法在不改系统设置下产生；换算逻辑由单元测试覆盖 1.0/1.25/1.5/2.0（`anchors::tests`） |
+| N-02 DPI 125% / 150% | 125%：通过；150%：通过 | — | 2026-12-05 改系统缩放后实测，证据 [`001/dpi125/`](001/dpi125/)、[`001/dpi150/`](001/dpi150/)。`calibrate.result`：`physicalPerLogical` 1.25 / 1.5，第三点残差 ≤0.0002 pt；`click.anchor` 3/3 通过（`sec-method`、`sec-time`、`sec-related`）；`keyboard.anchor` 光标落到 0 起第 26 行；`editor.keys`、`dialog.result` 4/4、`close.reopen` 同样通过 |
 | N-03 真实输入法 | 人工用微软拼音合成并提交 | **待人工** | — | 合成/提交契约由 `tests/editor_ime.rs` 在编辑器核心层验证 |
 
 ## 4. 给 AutoUI 的缺口与观察（均附复现）
@@ -64,4 +67,4 @@ cargo test --release --lib
 
 - **可用路径**：Rust 组件 + iced 后端的原生窗口可以承载真实页图、缩放、鼠标/键盘块级定位、原生对话框与关闭回收。004 的页面视口沿用 `View::image`（data URL）+ `View::MouseArea`（`logical_extent` = 页面 pt 尺寸）方案。
 - **临时绕行**：004 的「大纲 → 页面」定位在 G-01 修复前使用滚轮消息闭环（`wininput::post_wheel` + `on_scroll` 读回），已在探针中验证可逼近目标（误差 ≤0.5 px）。G-01 修复后替换为 `scroll_to`。
-- **仍待解**：125%/150% DPI 实测、真实输入法人工合成；G-02 修复前，中文输入后的撤销不满足 AP-01。
+- **仍待解**：真实输入法人工合成（125%/150% DPI 已于 2026-12-05 实测通过）；G-02 修复前，中文输入后的撤销不满足 AP-01。

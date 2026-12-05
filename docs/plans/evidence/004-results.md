@@ -11,6 +11,9 @@ target/release/auto-pub.exe [D:\路径\稿件.ad]
 # 取证：--out 必须是绝对路径（原生对话框里要键入完整路径）
 target/release/auto-pub.exe --auto --out D:/autostack/auto-pub/probe/out/run --stage main
 target/release/auto-pub.exe --auto --dpi-unaware --out D:/autostack/auto-pub/probe/out/run-dpi100 --stage main
+# 125% / 150%：先把 Windows 显示缩改成对应档位，再运行（不带 --dpi-unaware）
+target/release/auto-pub.exe --auto --out D:/autostack/auto-pub/probe/out/run-004-dpi125 --stage main
+target/release/auto-pub.exe --auto --out D:/autostack/auto-pub/probe/out/run-004-dpi150 --stage main
 # 恢复草稿：先留下未保存草稿并退出，再重开选择恢复或丢弃
 target/release/auto-pub.exe --auto --out <abs>/run --stage crash
 target/release/auto-pub.exe --auto --out <abs>/run --stage recover --file <abs>/run/paper/paper.ad
@@ -19,11 +22,11 @@ target/release/auto-pub.exe --auto --out <abs>/run --stage discard --file <abs>/
 
 脚本线程只向自己的窗口投递消息（`PostMessage`），不移动用户光标、不抢前台；原生对话框由脚本线程应答；截图用 `PrintWindow`。大纲条目通过命令触发（与点击同一条处理路径），其余页面点击、按键、保存与导出都是投递的真实窗口消息。
 
-证据：[`004/dpi200/`](004/dpi200/)（`events.jsonl`、11 张截图、`export/*.pdf`、`paper.autopub.json`）、[`004/dpi100/`](004/dpi100/)、[`004/recovery/`](004/recovery/)。
+证据：[`004/dpi200/`](004/dpi200/)（`events.jsonl`、11 张截图、`export/*.pdf`、`paper.autopub.json`）、[`004/dpi150/`](004/dpi150/)、[`004/dpi125/`](004/dpi125/)、[`004/dpi100/`](004/dpi100/)、[`004/recovery/`](004/recovery/)。
 
 ## 2. 结果矩阵
 
-主流程在两档 DPI 各跑一遍，下列每项在两档里都有通过记录（诊断定位 `ap04.locate` 在两档都有）；数值相同处只写一次。
+主流程在四档 DPI（200%、150%、125%、100%）各跑一遍，下列每项在两档里都有通过记录（诊断定位 `ap04.locate` 在两档都有）；数值相同处只写一次。
 
 | 验收 | 操作 | 结果 | 证据（`events.jsonl` 的记录） |
 | --- | --- | --- | --- |
@@ -40,7 +43,7 @@ target/release/auto-pub.exe --auto --out <abs>/run --stage discard --file <abs>/
 | AP-02 | 方案可恢复 | 通过 | `ap02.presets`：「保存为默认方案」写出 `paper.autopub.json`（选中单栏）；切到双栏后重开，选中项恢复为单栏 |
 | AP-03 | 缩放 | 通过 | `ap03.zoom`：0.8 / 1.3 / 1.0 倍切换，显示修订号与 4 张页图的 ETag 都不变 |
 | AP-03 | 键盘：源稿 → 页面 → 源稿 | 通过 | `ap03.keyboard`：光标在 `## 时间基准` 行按 Ctrl+B，选中 `sec-time`（第 2 页）；滚轮闭环滚到 1013.44 px，实测 1013.5 px；Ctrl+J 到下一块 `sec-calib`，Ctrl+G 把光标放到 0 起第 30 行 |
-| AP-03 | 鼠标：页面 → 源稿 | 通过（真实点击） | `ap03.mouse`：按读回的页内 pt 校正后点击第 2 页 (102.4, 178.4) pt（实测落点 200% 为 (102.5, 178.6)、100% 为 (102.0, 178.1)），命中 `sec-related`，光标到 0 起第 14 行 |
+| AP-03 | 鼠标：页面 → 源稿 | 通过（真实点击） | `ap03.mouse`：按读回的页内 pt 校正后点击第 2 页 (102.4, 178.4) pt（实测落点 200% 为 (102.5, 178.6)、150% 为 (102.7, 178.3)、125% 为 (102.0, 178.3)、100% 为 (102.0, 178.1)），命中 `sec-related`，光标到 0 起第 14 行 |
 | AP-03 | 跨页 | 通过 | `ap03.crosspage`：第 3 页的 `sec-exp` 定位到 0 起第 72 行 |
 | AP-03 | 重复出现的锚点 | 通过 | `ap03.occurrences`：Ctrl+J 逐块步进 47 个块回到起点；`block-33`、`block-34`、`block-36` 各出现 4 次，各自的键不同，分别成站 |
 | AP-03 | 旧页 | 通过 | `ap03.oldpage`：改掉 `sec-related` 标题后 1.3 s（新版还没排完，页面仍是第 2 版）点击旧页：提示「这一页属于第 2 版的旧页面……当前稿在这一块已经变化，未能定位」，不移动光标；新版（第 3 版）出来后再点同一处，定位到第 14 行 |
@@ -52,17 +55,19 @@ target/release/auto-pub.exe --auto --out <abs>/run --stage discard --file <abs>/
 | AP-05 | 导出确认前被编辑 | 通过 | `ap05.raced`：打开导出面板后修改稿件并等新版排完，再点「选择位置并导出」：核对失败（「稿件在确认前被修改」），保存对话框没有弹出，目标文件不存在 |
 
 ```
-dpi200 与 dpi100：ap01.* ×6、ap02.* ×2、ap03.* ×6、ap04、ap04.locate、ap05.* ×4 全部 pass；`editor.find`（查找、着色、选区）两档都有。无 pass 字段的记录是事实记录
+dpi200、dpi150、dpi125 与 dpi100：ap01.* ×6、ap02.* ×2、ap03.* ×6、ap04、ap04.locate、ap05.* ×4 全部 pass；`editor.find`（查找、着色、选区）两档都有。无 pass 字段的记录是事实记录
 cargo test --release：lib 21、editor_ime 2（1 项忽略，即 G-02）、workspace 5
 node --test tests/session.test.mjs：6 / 6
 ```
+
+125% 与 150% 两档在 2026-12-05 补测（用户同意后临时修改系统显示缩放，经「设置」应用的缩放选项切换）。两档的屏幕分辨率是 2560×1440（之前的 200%、100% 两档是 3840×2560），逻辑窗口都是 1280×800，客户端物理尺寸分别是 1600×1000 与 1920×1200。每档运行前后各读一次系统 DPI，运行中 12 张截图记录的 DPI 全程一致（120 / 144）；全部滚动定位误差 ≤0.25 px，无 `scroll.failed`。第一次 125% 尝试作废：运行途中显示缩放被别的操作改成了 150%，随后分辨率也变成 2560×1440；窗口重排期间滚轮消息连续 3 次不生效（`scroll.failed`），`ap03.oldpage` 未通过，旧页提示没出现。这说明**运行中 DPI 变化时，取证脚本缓存的窗口几何会失效**（脚本按旧坐标投递，窗口重排期间滚轮消息不生效）；缩放稳定后滚动恢复可用。该次记录没有计入结果。
 
 ## 3. 未完成与限制
 
 | 项 | 状态 |
 | --- | --- |
 | AP-01 中文输入法 + 撤销 | **未验证**：真实输入法需人工操作；编辑器核心层已证「提交后 Ctrl+Z 无效」（AutoUI 缺口 G-02）。AP-01 因此**不能算完成** |
-| 125% / 150% DPI | 未测（与 001 相同） |
+| 125% / 150% DPI | **已补测，通过**（2026-12-05，见第 2 节末尾；证据 `004/dpi125/`、`004/dpi150/`） |
 | Linux | 004 的主流程（`--stage main`）在 Linux 上没有重放：`wininput` 是空实现，取证脚本不可用。Linux 上的构建、测试与启动情况见 [005 结果 §12](005-results.md) |
 | T-05 性能 | 4 页稿：首个可见页约 3 s、每次修改约 2.5 s；34 页稿每次约 65～80 s（见 [003 结果](003-results.md) 第 4 节） |
 | T-05 峰值占用（Windows） | 首轮排版期间采样工作集（`--stage memory`，记录在 `004/memory/`）：4 页稿应用进程峰值约 195 MiB、应用加旁车进程树约 247 MiB，12 s 内 7 次采样；34 页稿应用约 311 MiB、进程树约 392 MiB，83 s 内 7 次采样。采样很粗（每次采样要逐个查询进程，约 1 s），只能当量级参考；没有量 Linux |

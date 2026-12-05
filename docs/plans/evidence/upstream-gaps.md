@@ -44,6 +44,6 @@
 
 | 项 | 为什么需要人 | 怎么做 |
 | --- | --- | --- |
+| ~~125% / 150% DPI~~（2026-12-05 已完成） | 需要用户同意改系统显示缩放 | 用户同意后经「设置」应用切换到 125%、150%，两档的 `auto-pub.exe --auto --out <abs>/run --stage main` 与 `auto-pub-probe.exe --auto --out <abs>/run` 全部通过，见 [001 结果](001-results.md)、[004 结果](004-results.md) |
 | 真实输入法写入、提交、撤销 | 脚本无法合成微软拼音等真实输入法 | 运行 `target/release/auto-pub.exe`，在编辑器里用输入法写中文，按 Ctrl+Z / Ctrl+Y；G-02 修复前撤销预期无效 |
-| 125% / 150% DPI | 需要改系统显示缩放 | 把 Windows 显示缩放设为 125% 或 150%，重跑 `auto-pub.exe --auto --out <abs>/run --stage main` 与 `auto-pub-probe.exe --auto --out <abs>/run` |
 | 真实 Linux 桌面上的启动与界面 | 005 只在 WSLg 上验证过：构建与测试通过，但启动 6 / 10 次自行退出（O-07），窗口内容未截图核实；`wininput` 在非 Windows 下是空实现，取证脚本不适用 | 在 Linux 桌面上按根 `README.md` 准备依赖并启动，看窗口是否稳定、内容是否渲染；多次启动记录 O-07 是否复现 |
