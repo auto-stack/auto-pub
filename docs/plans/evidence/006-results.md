@@ -90,6 +90,41 @@ P-01～P-05 沿用既有样例和判定。本轮机器上有其他代理的 Auto
 
 继续有两条路，都超出已授权的「补多模块入口」：在 AutoLang 逐项恢复旧方言并补宿主面，或在 AutoDown 把 4728 行模板改写为 ACE 方言并保持出版 IR 不变。待用户裁定。
 
+## 4. 方言缺口盘点（2026-12-10，只读加探针）
+
+用户裁定先盘点再选路。工具：上述 AutoMan 探针二进制（`e5e5f4d` 内容，`43dacde-dirty`），项目门加 `AUTO_ACE_SOURCE_ADMISSION=1`。样例与脚本在暂存目录 `dialect/`（`probe.mjs`、`bisect.py`、`iterate.py`、`mkwire.mjs`）。没有改动任何仓库文件；机械补丁只打在模板的临时副本上。
+
+### 模板规模
+
+9 个模板模块、205 个顶层函数、26 条导入、350 处 `var`、223 处 `push`、57 处下标 `a[i]`、83 处 `for in`、7 处成员判断 `in`、5 处 `print`。
+
+### 项目门下已被接受的写法
+
+冒号导入（带源码面能力键）、`else if` 链、无返回类型的 `fn main() {`、`type` 记录与记录字面量、`var xs []str = []`、`.push`／`.len`／`.to(str)`／`.split`／`.char_at`／`.sub`、`for x in xs`、下标赋值、`while`、按字段迭代。
+
+### 已确认的缺口
+
+| # | 缺口 | 实测诊断 | 模板中的规模 | 归属 |
+| --- | --- | --- | --- | --- |
+| G1 | 项目门的入口执行没有控制台宿主，`print` 无法输出 | `ace.executor/infra: host.unauthorized: no provider`。不含 `print` 的同一程序退出 0 | `print` 是 JSON 信封的唯一出口，5 处 | AutoLang 项目门 |
+| G2 | 项目门的模块闭包没有 `env` | `ace.project/bind/source.module-missing: unknown module env` | `use env: get`，4 处 `get` | AutoLang 项目门 |
+| G3 | 跨模块导入的函数必须 `pub` | `ace.project/bind/source.module-private: private function` | 205 个顶层函数全部无 `pub`，26 条导入 | AutoLang 导入语义，或模板 |
+| G4 | 软关键字 `tag` 不能作局部变量名 | `source.syntax: expected '{', found 'if'`，且错误位置报在别处的一个 `else if` 上（`ir.at` 字节 13047）。实际起因是 `let tag = …`；改名后 `ir.at` 通过语法 | `let tag` 2 处、`tag =` 赋值约 12 处 | AutoLang 语法 |
+| G5 | 字符串不能按下标取字符 | `ace.project/bind/source.index-base: indexing requires a List` | `a[i]` 57 处，多为 `lines[i].to(str)` | 待确认：模板写法还是语言 |
+| G6 | 成员判断 `x in xs` 不是表达式 | `source.syntax: expected '{', found 'in'` | 约 7 处 | AutoLang 语法 |
+| G7 | 所有权规则：把形参的字段 `push` 进列表 | `ace.project/bind/source.move-required: an owned element value must be a whole-local .move or a fresh construction` | `push` 共 223 处，受影响数量未知 | AutoLang 所有权模型 |
+| G8 | 所有权规则：把列表元素整体传给函数 | `ace.project/verify/verify.view-escape: a whole owned element is not a value; project a field or use remove` | 未知 | AutoLang 所有权模型 |
+| G9 | `lecture.at` 另有一处 | `source.unsupported: locals must be initialized at declaration in this source profile`（字节 2112，`opts.font_family` 附近），未定位到具体写法 | 至少 1 处 | 待确认 |
+
+### 盘点的边界
+
+解析和检查在第一处错误停下，所以这不是完整清单。G3、G4 处理完以后 `lecture.at` 才暴露 G9；`render.at`、`style.at` 与各版式模块在 G7、G8 下的受影响点没有逐个走到。G7、G8 是语义层面的规则，旧 AutoVM 没有对应约束，数量可能远大于其他各项。
+
+### 对两条路的影响
+
+- **AutoLang 恢复旧方言**：G1、G2 是项目门的宿主面，范围明确。G3～G6 是语法与导入语义的逐项放开。G7、G8 要改变所有权检查的严格程度或给出模板可用的写法，属于语言设计决定。
+- **AutoDown 改写模板**：G3（加 `pub`）、G4（改名）是机械修改。G5、G6 要换成等价写法。G7、G8 需要逐处重排数据流，且改写后必须与旧执行端的出版 IR 逐字段一致。
+
 ## 4. 待上游后继续
 
 - T-02 的模板执行、T-03 的 V-02／V-03 ACE 对照、T-04 的默认切换与 V-04 均待 §3 的裁定与交付。
