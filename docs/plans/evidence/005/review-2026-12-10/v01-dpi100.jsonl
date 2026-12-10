@@ -1,0 +1,69 @@
+{"ts":1796875068223,"kind":"app.start","args":["D:\\autostack\\.wt\\ui-168\\auto-ui\\target\\debug\\auto-pub.exe","--auto","--out","D:\\autostack\\plan-artifacts\\plan-005\\review-2026-12-10\\v01-dpi100-6ef77f5","--stage","v01","--dpi-unaware"],"pid":34000}
+{"ts":1796875069952,"kind":"window","dpi":96,"scale":1.0,"clientPhysical":[1280,800],"messageCounterInstalled":true}
+{"ts":1796875069991,"kind":"doc.opened","path":"D:\\autostack\\plan-artifacts\\plan-005\\review-2026-12-10\\v01-dpi100-6ef77f5\\paper\\paper.ad","resourceRoot":"D:\\autostack\\plan-artifacts\\plan-005\\review-2026-12-10\\v01-dpi100-6ef77f5\\paper","chars":3002,"preset":"academic-2col"}
+{"ts":1796875070146,"kind":"session.opened","sourcePath":"D:\\autostack\\plan-artifacts\\plan-005\\review-2026-12-10\\v01-dpi100-6ef77f5\\paper\\paper.ad","sidecarPid":30532}
+{"ts":1796875070159,"kind":"outline.ready","docRevision":0,"fallback":false,"headings":9}
+{"ts":1796875073314,"kind":"layout.settled","revision":2,"status":"Success","displayRevision":2,"pages":4,"pdfHash":"3df4a25aeebdde9260ac392323c17ab902edc628404b47acc2ae0d3bed8a279b","diagnostics":[],"timingsMs":null}
+{"ts":1796875073315,"kind":"link.block","cursor":[0,0],"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2,"anchorPt":[62.36000061035156,62.36000061035156],"displayRevision":2,"displayIsCurrent":true,"cleared":false}
+{"ts":1796875076297,"kind":"ui.resize","requested":[1600.0,1000.0],"clientPhysical":[1280,800],"ui":{"workspace":"writing","navOpen":true,"navTab":"outline","narrow":false,"narrowPreview":false,"windowW":1600.0,"navW":248.0,"editorW":513.760009765625,"previewX":761.760009765625,"previewW":838.239990234375,"pageIndex":1,"viewportH":821.2000122070312,"caretBlock":{"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2},"caretMarkerShown":true,"rangeHighlight":false,"query":"","editorFollow":false,"caretY":0.0},"displayRevision":2}
+{"ts":1796875076612,"kind":"screenshot","file":"v01-01-wide.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875078216,"kind":"ui.divider","editorWidth":585.0}
+{"ts":1796875078617,"kind":"ui.divider","editorWidth":513.0}
+{"ts":1796875078632,"kind":"scroll.request","page":2,"yPt":423.3500061035156,"zoom":1.0,"target":1129.23974609375,"from":0.0}
+{"ts":1796875078633,"kind":"outline.jump","id":"sec-method","text":"方法 Method","line0":24,"col":0,"cursor":[24,0,0],"page":2,"outlineRevision":0,"docRevision":0}
+{"ts":1796875078633,"kind":"link.block","cursor":[24,0],"key":"8","node":"sec-method","occurrence":"sec-method","page":2,"anchorPt":[62.36000061035156,423.3500061035156],"displayRevision":2,"displayIsCurrent":true,"cleared":false}
+{"ts":1796875078633,"kind":"link.heading","cursor":[24,0],"id":"sec-method","line0":24,"outlineRevision":0}
+{"ts":1796875078753,"kind":"editor.scroll.reached","caretY":408.0,"offset":0.0,"window":[80.0,780.0],"tries":0}
+{"ts":1796875079034,"kind":"scroll.step","units":752.8264770507812,"moved":376.5,"scroll":376.5,"failures":0}
+{"ts":1796875079433,"kind":"scroll.step","units":1200.0,"moved":600.0,"scroll":976.5,"failures":0}
+{"ts":1796875079472,"kind":"scroll.reached","target":1129.23974609375,"measured":1129.0,"error":-0.23974609375}
+{"ts":1796875080194,"kind":"screenshot","file":"v01-02-outline.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875081433,"kind":"scroll.request","page":3,"yPt":0.0,"zoom":1.0,"target":1731.779541015625,"from":1129.0}
+{"ts":1796875081434,"kind":"page.step","step":1,"page":3,"from":2,"zoom":1.0,"displayRevision":2}
+{"ts":1796875081834,"kind":"scroll.step","units":1200.0,"moved":600.0,"scroll":1729.0,"failures":0}
+{"ts":1796875081873,"kind":"scroll.reached","target":1731.779541015625,"measured":1732.0,"error":0.220458984375}
+{"ts":1796875082498,"kind":"screenshot","file":"v01-03-page-next.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875083713,"kind":"scroll.request","page":2,"yPt":0.0,"zoom":1.0,"target":865.8897705078125,"from":1732.0}
+{"ts":1796875083714,"kind":"page.step","step":-1,"page":2,"from":3,"zoom":1.0,"displayRevision":2}
+{"ts":1796875084113,"kind":"scroll.step","units":-1200.0,"moved":-600.0,"scroll":1132.0,"failures":0}
+{"ts":1796875084153,"kind":"scroll.reached","target":865.8897705078125,"measured":866.0,"error":0.1102294921875}
+{"ts":1796875084473,"kind":"zoom","zoom":1.2999999523162842,"displayRevision":2}
+{"ts":1796875085482,"kind":"screenshot","file":"v01-04-zoom.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875087881,"kind":"screenshot","file":"v01-05-fit-width.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875089113,"kind":"zoom","zoom":1.0,"displayRevision":2}
+{"ts":1796875089113,"kind":"scroll.request","page":2,"yPt":450.4200134277344,"zoom":1.0,"target":1156.309814453125,"from":866.0}
+{"ts":1796875089114,"kind":"outline.jump","id":"sec-time","text":"时间基准 Time Base","line0":26,"col":0,"cursor":[26,0,0],"page":2,"outlineRevision":0,"docRevision":0}
+{"ts":1796875089115,"kind":"link.block","cursor":[26,0],"key":"9","node":"sec-time","occurrence":"sec-time","page":2,"anchorPt":[62.36000061035156,450.4200134277344],"displayRevision":2,"displayIsCurrent":true,"cleared":false}
+{"ts":1796875089115,"kind":"link.heading","cursor":[26,0],"id":"sec-time","line0":26,"outlineRevision":0}
+{"ts":1796875089153,"kind":"scroll.reached","target":1156.309814453125,"measured":1156.5,"error":0.190185546875}
+{"ts":1796875089234,"kind":"editor.scroll.reached","caretY":442.0,"offset":0.0,"window":[80.0,780.0],"tries":0}
+{"ts":1796875089585,"kind":"scroll.request","page":2,"yPt":450.4200134277344,"zoom":1.0,"target":1156.309814453125,"from":1156.5}
+{"ts":1796875089585,"kind":"jump.page","cursor":[26,0],"utf16":759,"key":"9","node":"sec-time","occurrence":"sec-time","page":2,"anchorPt":[62.36000061035156,450.4200134277344],"displayRevision":2,"displayIsCurrent":true}
+{"ts":1796875089594,"kind":"scroll.reached","target":1156.309814453125,"measured":1156.5,"error":0.190185546875}
+{"ts":1796875089753,"kind":"editor.scroll.reached","caretY":459.0,"offset":0.0,"window":[80.0,780.0],"tries":0}
+{"ts":1796875090873,"kind":"jump.source","path":"keyboard","key":"9","node":"sec-time","occurrence":"sec-time","page":2,"sourceStart":{"utf16":759,"utf8":1761},"snapshotLate":true,"consistent":true,"displayRevision":2,"docRevision":0,"displayIsCurrent":true,"range":{"start":[26,0],"end":[26,35],"firstLine":"## 时间基准 Time Base ^sec-time","highlight":true,"displayIsCurrent":true},"line0":26,"cursor":[26,0,0]}
+{"ts":1796875090995,"kind":"editor.scroll.reached","caretY":442.0,"offset":0.0,"window":[80.0,780.0],"tries":0}
+{"ts":1796875092013,"kind":"screenshot","file":"v01-06-keyboard-source.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875093217,"kind":"scroll.request","page":2,"yPt":534.4099731445312,"zoom":1.0,"target":1240.2998046875,"from":1156.5}
+{"ts":1796875093217,"kind":"select.keyboard","key":"11","node":"sec-calib","occurrence":"sec-calib","page":2,"anchorPt":[62.36000061035156,534.4099731445312],"displayRevision":2}
+{"ts":1796875093275,"kind":"scroll.reached","target":1240.2998046875,"measured":1240.5,"error":0.2001953125}
+{"ts":1796875094473,"kind":"ui.nav","open":false}
+{"ts":1796875095317,"kind":"screenshot","file":"v01-07-nav-collapsed.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875096554,"kind":"ui.nav","open":true}
+{"ts":1796875097557,"kind":"screenshot","file":"v01-08-nav-files.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875098794,"kind":"ui.workspace","workspace":"layout"}
+{"ts":1796875099905,"kind":"screenshot","file":"v01-09-layout-workspace.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875101113,"kind":"ui.workspace","workspace":"writing"}
+{"ts":1796875101525,"kind":"ui.narrow","narrow":true,"windowW":860.0}
+{"ts":1796875102439,"kind":"ui.resize","requested":[860.0,900.0],"clientPhysical":[1280,800],"ui":{"workspace":"writing","navOpen":false,"navTab":"outline","narrow":true,"narrowPreview":false,"windowW":860.0,"navW":0.0,"editorW":860.0,"previewX":860.0,"previewW":0.0,"pageIndex":1,"viewportH":652.2000122070312,"caretBlock":{"key":"9","node":"sec-time","occurrence":"sec-time","page":2},"caretMarkerShown":true,"rangeHighlight":true,"query":"","editorFollow":false,"caretY":442.0},"displayRevision":2}
+{"ts":1796875102838,"kind":"screenshot","file":"v01-10-narrow-editor.png","result":"Ok(\"rect=46,46,1533,1643 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875104073,"kind":"ui.narrowPane","preview":true}
+{"ts":1796875105728,"kind":"screenshot","file":"v01-11-narrow-preview.png","result":"Ok(\"rect=46,46,1533,1643 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875106953,"kind":"ui.nav","open":true}
+{"ts":1796875107989,"kind":"screenshot","file":"v01-12-narrow-nav.png","result":"Ok(\"rect=46,46,1533,1643 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875109212,"kind":"ui.narrowPane","preview":false}
+{"ts":1796875109214,"kind":"ui.narrow","narrow":false,"windowW":1600.0}
+{"ts":1796875110122,"kind":"ui.resize","requested":[1600.0,1000.0],"clientPhysical":[1280,800],"ui":{"workspace":"writing","navOpen":true,"navTab":"outline","narrow":false,"narrowPreview":false,"windowW":1600.0,"navW":248.0,"editorW":513.0,"previewX":761.0,"previewW":839.0,"pageIndex":1,"viewportH":821.2000122070312,"caretBlock":{"key":"9","node":"sec-time","occurrence":"sec-time","page":2},"caretMarkerShown":true,"rangeHighlight":true,"query":"","editorFollow":false,"caretY":442.0},"displayRevision":2}
+{"ts":1796875110699,"kind":"screenshot","file":"v01-13-wide-again.png","result":"Ok(\"rect=46,46,2828,1818 dpi=96 print=True visible=True iconic=False\")"}
+{"ts":1796875111902,"kind":"v01.done","pass":true,"checks":[{"check":"宽窗口三栏","pass":true,"ui":{"workspace":"writing","navOpen":true,"navTab":"outline","narrow":false,"narrowPreview":false,"windowW":1600.0,"navW":248.0,"editorW":513.760009765625,"previewX":761.760009765625,"previewW":838.239990234375,"pageIndex":1,"viewportH":821.2000122070312,"caretBlock":{"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2},"caretMarkerShown":true,"rangeHighlight":false,"query":"","editorFollow":false,"caretY":0.0}},{"check":"拖动分隔线调整编辑栏且不重排","pass":true,"before":{"workspace":"writing","navOpen":true,"navTab":"outline","narrow":false,"narrowPreview":false,"windowW":1600.0,"navW":248.0,"editorW":513.760009765625,"previewX":761.760009765625,"previewW":838.239990234375,"pageIndex":1,"viewportH":821.2000122070312,"caretBlock":{"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2},"caretMarkerShown":true,"rangeHighlight":false,"query":"","editorFollow":false,"caretY":0.0},"after":{"workspace":"writing","navOpen":true,"navTab":"outline","narrow":false,"narrowPreview":false,"windowW":1600.0,"navW":248.0,"editorW":585.0,"previewX":833.0,"previewW":767.0,"pageIndex":1,"viewportH":821.2000122070312,"caretBlock":{"key":"0","node":"sec-intro","occurrence":"sec-intro","page":2},"caretMarkerShown":true,"rangeHighlight":false,"query":"","editorFollow":false,"caretY":0.0}},{"check":"大纲选中对应源块","pass":true,"line0":24,"cursor":[24,0,0],"caretHeading":{"id":"sec-method","line0":24}},{"check":"页码翻页","pass":true,"start":2,"afterNext":3,"afterPrev":2,"lastStep":{"step":-1,"page":2,"from":3,"zoom":1.0,"displayRevision":2},"reached":{"target":865.8897705078125,"measured":866.0,"error":0.1102294921875},"scroll":{"x":0.0,"y":866.0,"target":null,"viewport":[837.0,821.2000122070312,659.280029296875,3487.56005859375]}},{"check":"缩放与适合宽度不重排","pass":true,"zoom":{"zoom":1.2999999523162842,"displayRevision":2},"fit":{"zoom":1.2851190567016602,"previewW":839.0},"viewport":[837.0,821.2000122070312,829.0,4447.72021484375],"layoutRevisionBefore":2,"layoutRevisionAfter":2},{"check":"Ctrl+B 到页面并滚到可见","pass":true,"jump":{"cursor":[26,0],"utf16":759,"key":"9","node":"sec-time","occurrence":"sec-time","page":2,"anchorPt":[62.36000061035156,450.4200134277344],"displayRevision":2,"displayIsCurrent":true},"reached":{"target":1156.309814453125,"measured":1156.5,"error":0.190185546875}},{"check":"Ctrl+G 回到源稿","pass":true,"jump":{"path":"keyboard","key":"9","node":"sec-time","occurrence":"sec-time","page":2,"sourceStart":{"utf16":759,"utf8":1761},"snapshotLate":true,"consistent":true,"displayRevision":2,"docRevision":0,"displayIsCurrent":true,"range":{"start":[26,0],"end":[26,35],"firstLine":"## 时间基准 Time Base ^sec-time","highlight":true,"displayIsCurrent":true},"line0":26,"cursor":[26,0,0]}},{"check":"Ctrl+J 下一块","pass":true,"select":{"key":"11","node":"sec-calib","occurrence":"sec-calib","page":2,"anchorPt":[62.36000061035156,534.4099731445312],"displayRevision":2}},{"check":"导航可折叠","pass":true},{"check":"写作/版式切换","pass":true},{"check":"窄窗口折叠导航并只显示正文","pass":true,"ui":{"workspace":"writing","navOpen":false,"navTab":"outline","narrow":true,"narrowPreview":false,"windowW":860.0,"navW":0.0,"editorW":860.0,"previewX":860.0,"previewW":0.0,"pageIndex":1,"viewportH":652.2000122070312,"caretBlock":{"key":"9","node":"sec-time","occurrence":"sec-time","page":2},"caretMarkerShown":true,"rangeHighlight":true,"query":"","editorFollow":false,"caretY":442.0}},{"check":"窄窗口切换到预览","pass":true,"ui":{"editorW":0.0,"previewW":860.0}},{"check":"窄窗口可展开导航","pass":true},{"check":"放回宽窗口恢复三栏","pass":true}],"dpi":96,"docRevision":0}
+{"ts":1796875111913,"kind":"app.exit","dirty":false}

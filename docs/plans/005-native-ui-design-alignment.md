@@ -6,9 +6,9 @@ author: [codex]
 created_at: 2026-12-04T03:25:18Z
 updated_at: 2026-12-04T03:34:10Z
 plan_revision: 2
-current_step: 6
+current_step: 4
 total_steps: 6
-execution_done: true
+execution_done: false
 depends_on: [PLAN-001, PLAN-002, PLAN-003, PLAN-004]
 affects: [auto-pub]
 supersedes_spec_components: []
@@ -116,7 +116,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 - [x] T-01 确认实现基线和原生控件能力
   - owner_stage 为 work，可先执行。核实 AutoUI 的弹窗焦点、编辑器浅色主题、动态视口和原生对话框；`code_editor_cursor` 已证实只返回光标和选中字节数，需确认能读取真实选区端点并显示经校验的源范围。通过 `preview.rs`、`tools/session-host.mjs` 和既有会话回放核对诊断、缩略图、资源身份及出版检查信号。把可用能力、降级表示和需独立处理的上游缺口记入拟新增的 `docs/plans/evidence/005-results.md`。对应 AC-01～04。
-- [x] T-02 改造写作工作台和页面视口
+- [ ] T-02 改造写作工作台和页面视口
   - owner_stage 为 work，依赖 T-01。修改 `app_view.rs`、`app.rs` 与相关几何和锚点接线。在 `app_script.rs` 补单块双向高亮回放，完成 V-01、V-05，记录实际视口、范围及出现号。G-01 修复接入前使用现有 Windows 滚动兼容路径，实测定位和高亮。对应 AC-01。
 - [x] T-03 接通单窗版式工作区
   - owner_stage 为 work，依赖 T-02。复用 `presets.rs` 校验和保存路径，更新方案控件及排版提交，按 V-02 核对源稿、页宽或栏结构和重开的方案文件。对应 AC-02。
@@ -124,7 +124,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
   - owner_stage 为 work，依赖 T-02。更新 `diagnostics_panel` 与诊断定位的显示状态，通过 V-03 核对当前版诊断和旧页。对应 AC-03。
 - [x] T-05 改造 PDF 导出弹窗
   - owner_stage 为 work，依赖 T-03、T-04。在 `app.rs`、`app_view.rs` 的真实导出入口绑定弹窗和当前产物，保留写入前核对。在 `app_script.rs` 接入 V-04 和新截图，回放成功、警告、取消、过期、阻塞和覆盖拒绝。对应 AC-04。
-- [x] T-06 原生回放与图稿复审
+- [ ] T-06 原生回放与图稿复审
   - owner_stage 为 review，依赖 T-01～T-05。执行 `cargo test --release`、`node --test tests/session.test.mjs`，按 004 原生入口和本计划 V-01～V-05 核对证据。复审 SD-01、SD-02 与实测一致后交付。对应 AC-05。
 
 ## 9. 复审记录
@@ -146,6 +146,10 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 2026-12-04 T-06 完成，work 阶段收口。stage 为 work，outcome 为 partial（AC-01 的选区部分待 G-04，AC-05 的人工项沿用），`execution_done`。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`，基线 `main` 的 `e429617`。依赖版本：auto-ui `ec2dcf32`、auto-lang `cc2df856`、auto-down `680255b`、auto-man `dc6edc4`。最终版本上 V-01～V-05、004 主流程两档 DPI、恢复草稿全部通过，`cargo test --release` 与 `node --test` 通过；记录见 [005 结果](evidence/005-results.md) §11。规范增量 SD-01、SD-02 写入 [`docs/specs/native-paper-workspace.md`](../specs/native-paper-workspace.md)。待评审持有的门槛：复审规范增量与截图；弹窗初始焦点与 Tab 顺序、125% / 150% DPI、真实输入法仍未验证。
 
 2026-12-04 补 Linux（WSL2 Ubuntu 22.04 / WSLg）验证，不属于本计划任务。构建、`cargo test --release` 与 `node --test` 通过；应用启动多数在 2～3 秒自行退出（上游观察 O-07，未在真实 Linux 桌面复现）。顺带修正测试脚本 `tests/pdfgeom.py` 的栏行判定（公式上下标被算成右栏行，见 [005 结果](evidence/005-results.md) §12），README 补上 AutoDown 引擎需先构建、Linux 准备步骤。上游观察新增 O-07、O-08，待取号。
+
+2026-12-10 复审恢复。用户授权补齐 005、合并并推送 AutoPub `main`，并授权实现、合入其 G-04 依赖 AutoUI PLAN-168。原实施树已迁至 `D:/autostack/.wt/ui-168/auto-pub`，分支和已有提交保留，便于使用同组 AutoUI。T-02 的真实选区、分隔线和多 DPI，T-05 的键盘焦点与资源变化，以及 T-06 的一致性复审重新打开。现代 AutoMan 下 P-01～P-05 失败，具名诊断 `ace.engine/legacy-retired`；ACE 路径对同样稿仍有语法诊断，历史验收路径待重建后再跑 Windows 原生用例。
+
+2026-12-10 已重建 AutoMan `dc6edc48` 并完成 Windows 和 WSL 会话回归。AutoUI PLAN-168 已合入其本地 `master`，005 的候选实现为 `6ef77f5`。V-02～V-05 实测通过，T-05 已补齐。V-01 的 100% 回放通过，125% 和 150% 在此版本仍待测。stage 为 review，outcome 为 blocked，next 为桌面解锁后复验 V-01，再核对交付。见 [本轮复审](../reviews/005-native-ui-design-alignment.md)。
 
 ## 10. 待澄清事项
 

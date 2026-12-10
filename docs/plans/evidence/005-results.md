@@ -260,3 +260,30 @@ node --test tests/session.test.mjs：6 / 6
 | 排版状态为 `warning` | 诊断是 `unknown font family: noto serif sc` / `noto sans sc`：模板指定的字体在 Linux 上没装。不影响测试断言，但版式与 Windows 不同；安装 Noto Serif SC / Noto Sans SC 后才能对照 |
 | `cargo test` 的工作区用例（E-01）在依赖没装齐时失败 | 装好 Python 包与 `auto` 后通过，不是代码问题 |
 | WSL 里 cargo 继承了 git 配置的 `http.proxy=http://localhost:10809/`（只在 Windows 侧可用），拉取 crate 失败 | 构建前设 `CARGO_HTTP_PROXY=""` |
+
+## 13. 2026-12-10 复审中的出版会话回归
+
+| 环境与实际命令 | 结果 | 用时 |
+| --- | --- | --- |
+| Windows，`node --test tests/session.test.mjs`，AutoMan `5ad481d` 的现有二进制 | 1/6。P-01～P-05 的失败来自 `ace.engine/legacy-retired`，依赖自检通过。用相同样稿单独跑 ACE 路径时，`main.at` 返回 `ace.sys/text/source.syntax`（`expected fn, found ':'`）。 | 原会话测试 2.504 s |
+| Windows，AutoMan `dc6edc48`，AutoLang `042fb226eb`，AutoUI `6540e53c`，AutoDown `680255b3` 和 AutoWeb `5d97406`，显式 `cargo build --offline -j 2 -p auto --bin auto --no-default-features --features core` | 构建通过，报告版本 `auto 0.1.0+plan-890-verified-r7-t19-135-gdc6edc4`。先前用 `c879b3e` 搭配这组后续依赖时，AutoMan HTTP 服务的 `ProgramSnapshot` 线程约束编译失败。 | 成功构建 198.758 s |
+| Windows，`PLAN082_AUTO` 指向上述构建，`node --test tests/session.test.mjs` | 6/6 通过。P-01～P-05 各 10.092 / 14.361 / 7.454 / 11.043 / 11.166 s。依赖自检 0.274 s。 | 全程 55.002 s |
+| WSL2 Ubuntu 22.04，`node --test tests/session.test.mjs`，复用 §12 准备的 Linux 版旧执行端和样稿 | 6/6 通过。P-01～P-05 各 6.482 / 13.229 / 5.410 / 6.875 / 7.535 s。依赖自检 0.203 s。 | 全程 39.94 s |
+
+Windows 和 WSL 回归复用现有 P-01～P-05 样例和判定。DPI 与交互验收使用原生应用另行留证。
+
+## 14. 2026-12-10 工作台与导出复审
+
+候选实现 `6ef77f5`，AutoUI `b193c0af` 已落本地 `master`，原生程序通过 dev 配置预先构建。当前候选 EXE 的 SHA-256 为 `1f36f937744a795fe1a7c2196db14cfce9fc141f523cf8407f92787fe10abaa1`。截图和事件见 [本轮证据目录](005/review-2026-12-10/)。
+
+| 原生回放 | 结果 | 准备与实测范围 |
+| --- | --- | --- |
+| V-01 | 96 DPI 的 14 项通过。第一次重放复现折叠导航后的栏宽回归，改为按可用宽度比例保存分隔线位置后通过。 | 44.057 s，`--dpi-unaware` 使用每窗口的 96 DPI 值。005 的 120、144 DPI 实机仍待测。 |
+| V-02 | 168 DPI，7 项通过。 | 48.171 s，包含实际排版、方案保存和重开。 |
+| V-03 | 168 DPI，9 项通过。 | 36.884 s，包含悬空引用、迟到应答和错误恢复。 |
+| V-04 | 168 DPI，12 项通过。 | 74.895 s。新增初始焦点、Tab／Shift+Tab、Enter、图片变更保护。导出样本的 SHA-256 为 `61706a7a87e01d71088c65d8aa5502e0f2b8b8e6eb1ef03c7b2d20049efff53e`，与预览事件一致。 |
+| V-05 | 168 DPI，7 项通过，包括正反方向同一区间、跨块清除和源稿多行范围。 | 49.125 s。第一次用 Windows 投递按键测得正向选区，反向及跨块没有形成选区。复跑调用真实编辑器按键处理器产生选区，页面命中走应用的同一命中处理路径。 |
+| Rust 界面样式用例 | `app::app_view::style_tests::view_style_classes_are_known` 1/1 通过。 | dev 准备 12.956 s，实际二进制执行 0.430 s。 |
+| Rust 全工作区 | 本轮整套尚未重跑。待其他 AutoWeb / AutoLang / AutoUI 构建和测试释放机器。 | 机器占用检查等待 57.116 s 后退出。已完成的样式测试及 V-01～V-05 分别留证。 |
+
+显示设置原值 175%，会话锁屏后停止配置操作。120、144 DPI 要等桌面解锁实测。001、004 的历史 125% 和 150% 证据继续作为原工作流的独立记录。
