@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-005
-status: reviewed
+status: archived
 feature_name: native-ui-design-alignment
 author: [codex]
 created_at: 2026-12-04T03:25:18Z
@@ -20,13 +20,13 @@ touched_goals: []
 
 ## 0. 变更摘要
 
-以 [五张界面图](../ui-references.md) 为参考，把现有 Windows 论文应用调整为写作工作台、单窗版式工作区、诊断抽屉和 PDF 导出弹窗。用真实样稿、原生截图和操作结果共同验收。
+以 [五张界面图](../../ui-references.md) 为参考，把现有 Windows 论文应用调整为写作工作台、单窗版式工作区、诊断抽屉和 PDF 导出弹窗。用真实样稿、原生截图和操作结果共同验收。
 
 ## 1. 目标
 
 - 用户在同一个窗口打开、编辑和保存稿件，在大纲、源稿和真实分页之间定位，再切换版式、修复错误并导出当前 PDF。
-- 以 [工作台图](assets/多传感器融合论文工作台.png) 统一外壳，以 [版式图](assets/多传感器融合论文版式对照.png) 的方案区、[诊断图](assets/AutoPub%20双语论文排版诊断.png) 的失败状态和两张导出图的弹窗为场景依据。
-- 范围为 AutoPub 阶段 1 的界面与应用状态。并排对照和同源块同步沿用 [阶段 2](../roadmap.md)。方案新建、复制、重命名和高级模板面板留待后续单独验收。图里的文件示例和语法按真实 AutoDown 稿件呈现。001～004 留下的真实中文输入法、性能及 Linux 验证继续由原计划跟踪。
+- 以 [工作台图](../assets/多传感器融合论文工作台.png) 统一外壳，以 [版式图](../assets/多传感器融合论文版式对照.png) 的方案区、[诊断图](../assets/AutoPub%20双语论文排版诊断.png) 的失败状态和两张导出图的弹窗为场景依据。
+- 范围为 AutoPub 阶段 1 的界面与应用状态。并排对照和同源块同步沿用 [阶段 2](../../roadmap.md)。方案新建、复制、重命名和高级模板面板留待后续单独验收。图里的文件示例和语法按真实 AutoDown 稿件呈现。001～004 留下的真实中文输入法、性能及 Linux 验证继续由原计划跟踪。
 
 ## 2. 架构方案
 
@@ -38,14 +38,14 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 ## 4. 需求分析与背景调查
 
-规范依据为 [设计 §4–6](../design.md)、[阶段路线](../roadmap.md) 和 [界面图索引](../ui-references.md)。仓库当前还未建立 `docs/specs/`。检查基线为 `main` 的 `d1c8d78` 加本地 001～004 实现和证据；当前 Rust 源码尚未被该提交跟踪。调查时 `app_view.rs` 的 SHA-256 前 12 位为 `ebae668847ee`，`app.rs` 为 `949991c4bc80`，`preview.rs` 为 `2ece2b3f54e5`。下表依据源码和既有原生取证。
+规范依据为 [设计 §4–6](../../design.md)、[阶段路线](../../roadmap.md) 和 [界面图索引](../../ui-references.md)。仓库当前还未建立 `docs/specs/`。检查基线为 `main` 的 `d1c8d78` 加本地 001～004 实现和证据；当前 Rust 源码尚未被该提交跟踪。调查时 `app_view.rs` 的 SHA-256 前 12 位为 `ebae668847ee`，`app.rs` 为 `949991c4bc80`，`preview.rs` 为 `2ece2b3f54e5`。下表依据源码和既有原生取证。
 
 | 场景 | 当前实现 | 图稿要求带来的改动 |
 | --- | --- | --- |
-| 写作与预览 | `app_view` 把文件操作和状态放在固定左栏，缩放在编辑栏顶，编辑器为深色；`page_views` 已提供真实页和页边标记。[现状截图](evidence/004/dpi100/01-open.png) | 改为顶栏与三栏工作台，缩放与页码归到预览工具栏，保存与排版状态独立显示。布局和命中共用实际视口几何。 |
-| 版式 | `layout_panel` 为左栏折叠区，能选择两套既有方案、查看参数摘要并保存。[会话结果](evidence/003-results.md) | 切换到独立的版式工作区，左侧列出方案和字段，右侧保留一个真实预览。纸张、栏数、字号使用已验证的模板参数。 |
-| 诊断 | `diagnostics_panel` 将至多八条诊断做成左栏按钮，版本状态分布在左栏与页旁。`locate_diagnostic` 基于现有消息线索和来源映射定位。[错误截图](evidence/004/dpi100/09-dangling-ref.png) | 诊断放到编辑区下方，区分问题级别、可定位位置和动作。预览顶部持续显示正在展示的旧版，导出按钮随当前排版状态改变。 |
-| 导出 | `export_views` 在左栏内联展示摘要。应用有 `ExportCheck`、`recheck`、原生存盘和写后散列核对。[导出结果](evidence/004-results.md) | 居中弹窗左侧集中确认字段和具体检查结果，右侧显示当前 PDF 的真实首页缩略图。弹窗状态与所确认的文档、方案、修订和产物绑定。 |
+| 写作与预览 | `app_view` 把文件操作和状态放在固定左栏，缩放在编辑栏顶，编辑器为深色；`page_views` 已提供真实页和页边标记。[现状截图](../evidence/004/dpi100/01-open.png) | 改为顶栏与三栏工作台，缩放与页码归到预览工具栏，保存与排版状态独立显示。布局和命中共用实际视口几何。 |
+| 版式 | `layout_panel` 为左栏折叠区，能选择两套既有方案、查看参数摘要并保存。[会话结果](../evidence/003-results.md) | 切换到独立的版式工作区，左侧列出方案和字段，右侧保留一个真实预览。纸张、栏数、字号使用已验证的模板参数。 |
+| 诊断 | `diagnostics_panel` 将至多八条诊断做成左栏按钮，版本状态分布在左栏与页旁。`locate_diagnostic` 基于现有消息线索和来源映射定位。[错误截图](../evidence/004/dpi100/09-dangling-ref.png) | 诊断放到编辑区下方，区分问题级别、可定位位置和动作。预览顶部持续显示正在展示的旧版，导出按钮随当前排版状态改变。 |
+| 导出 | `export_views` 在左栏内联展示摘要。应用有 `ExportCheck`、`recheck`、原生存盘和写后散列核对。[导出结果](../evidence/004-results.md) | 居中弹窗左侧集中确认字段和具体检查结果，右侧显示当前 PDF 的真实首页缩略图。弹窗状态与所确认的文档、方案、修订和产物绑定。 |
 
 已授权分析图稿、更新计划并决定本批范围。原生实现和上游取号分别执行。
 
@@ -53,7 +53,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 | --- | --- |
 | AutoDown 专用语法高亮 | 后续单独交付。005 继续使用 Markdown 近似着色，核对浅色主题、行号、查找和现有编辑行为。专用高亮由 AutoDown 提供语法规则及样例，再接入 AutoUI 编辑器。 |
 | 选区与页面块双向高亮 | 纳入 005，以当前有效预览的单块为单位。复用 `anchors.rs` 的来源范围、页内坐标和出现号。现有页映射提供锚点，页面高亮可用页边标识；编辑器选区端点和源区显示能力由 T-01 实测。 |
-| 上游缺口 | G-01、G-02 由 AutoUI 分别取号，G-03 由 AutoDown 先取一个性能诊断号，确认瓶颈位于 AutoMan 后再关联 AutoMan 的修复号。与 005 并行。复现和优先级见 [上游跟踪决定](evidence/upstream-gaps.md#跟踪决定)。 |
+| 上游缺口 | G-01、G-02 由 AutoUI 分别取号，G-03 由 AutoDown 先取一个性能诊断号，确认瓶颈位于 AutoMan 后再关联 AutoMan 的修复号。与 005 并行。复现和优先级见 [上游跟踪决定](../evidence/upstream-gaps.md#跟踪决定)。 |
 
 ## 5. 详细设计
 
@@ -77,7 +77,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 ### PDF 导出（UI-04）
 
-- 用 [UI-04a](assets/多传感器融合论文导出.png) 的工作台外壳和两栏结构，以 [UI-04b](assets/AutoPub%20学术论文%20PDF%20导出窗口.png) 补充字段分组及底部取消/保存区。弹窗显示当前确认的方案、源稿修订、页数、文件名和目的位置；右侧显示该产物的真实首页缩略图。导出从当前活跃方案进入，切换方案走版式区并等待新结果。路径选择复用原生对话框，保留系统覆盖确认及成功后的实际位置反馈。
+- 用 [UI-04a](../assets/多传感器融合论文导出.png) 的工作台外壳和两栏结构，以 [UI-04b](../assets/AutoPub%20学术论文%20PDF%20导出窗口.png) 补充字段分组及底部取消/保存区。弹窗显示当前确认的方案、源稿修订、页数、文件名和目的位置；右侧显示该产物的真实首页缩略图。导出从当前活跃方案进入，切换方案走版式区并等待新结果。路径选择复用原生对话框，保留系统覆盖确认及成功后的实际位置反馈。
 - 出版检查来自当前修订的诊断或资源清单。引用、字体和图片等条目只有具备对应证据才能显示通过。证据不足显示可解释的状态，告警可确认，阻塞错误和过期结果不能保存。T-01 先核实当前旁车可提供的字段、错误样例和 UI 可消费的实际依据。
 - 保存时沿用 `ExportCheck`、`recheck` 和 PDF 写后散列校验，确保缩略图、页数、检查及保存字节属于同一结果。稿件、方案或资源导致确认身份失效时关闭本次写入并提示重开。取消、拒绝覆盖和失效路径保持已有目标文件的散列。鼠标和键盘均遵守弹窗焦点与确认状态。
 
@@ -90,7 +90,7 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 ## 6. 测试设计
 
-使用 AutoDown 的 `autodown/prototypes/publishing/samples/paper.ad` 临时副本，复用 [004 取证入口](evidence/004-results.md) 与 `app_script.rs`。新增场景由 T-02～T-05 接入，以下为待执行用例。截图应显示应用窗口实际控件和真实页图，记录有效窗口尺寸、Windows DPI、页图倍率和操作步骤。
+使用 AutoDown 的 `autodown/prototypes/publishing/samples/paper.ad` 临时副本，复用 [004 取证入口](../evidence/004-results.md) 与 `app_script.rs`。新增场景由 T-02～T-05 接入，以下为待执行用例。截图应显示应用窗口实际控件和真实页图，记录有效窗口尺寸、Windows DPI、页图倍率和操作步骤。
 
 | 用例 | 入口与条件 | 区分错误实现的断言 | 关联 |
 | --- | --- | --- | --- |
@@ -133,25 +133,27 @@ Windows、Rust、AutoUI Runtime 与 iced 后端，现有 Node/Python/Typst 排�
 
 2026-12-04 范围决策。stage 为 new，计划为 PLAN-005 r2，outcome 为 pass（计划文档就绪），next 为 work 的 T-01。T-01、T-02 和 T-06 补充单块联动，修改 AC-01 和 SD-01，新增 V-05；专用语法高亮及 G-01～G-03 的上游处理按 §4 决定执行。
 
-2026-12-04 T-01 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-02。基线为 `main` 的 `abeec3c` + `e429617`，工作树 `D:/autostack/auto-pub-plan-005`。核对结果见 [005 结果](evidence/005-results.md)：弹窗和浅色主题可用；`code_editor` 读不到选区两端，也不能设置选区或高亮任意范围（新缺口 G-04）；页面锚点没有范围尺寸（O-06）。双向联动按光标所在块降级实现，V-05 的选区部分保持待完成。
+2026-12-04 T-01 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-02。基线为 `main` 的 `abeec3c` + `e429617`，工作树 `D:/autostack/auto-pub-plan-005`。核对结果见 [005 结果](../evidence/005-results.md)：弹窗和浅色主题可用；`code_editor` 读不到选区两端，也不能设置选区或高亮任意范围（新缺口 G-04）；页面锚点没有范围尺寸（O-06）。双向联动按光标所在块降级实现，V-05 的选区部分保持待完成。
 
-2026-12-04 T-02 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-03。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`。V-01 12 项、V-05 的 5 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §7；正文选区驱动的标记和跨块选区因 G-04 保持待完成，125% / 150% DPI 未测。
+2026-12-04 T-02 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-03。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`。V-01 12 项、V-05 的 5 项在 200% DPI 通过，见 [005 结果](../evidence/005-results.md) §7；正文选区驱动的标记和跨块选区因 G-04 保持待完成，125% / 150% DPI 未测。
 
-2026-12-04 T-03 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-04。V-02 的 7 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §8。
+2026-12-04 T-03 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-04。V-02 的 7 项在 200% DPI 通过，见 [005 结果](../evidence/005-results.md) §8。
 
-2026-12-04 T-04 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-05。V-03 的 9 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §9。
+2026-12-04 T-04 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-05。V-03 的 9 项在 200% DPI 通过，见 [005 结果](../evidence/005-results.md) §9。
 
-2026-12-04 T-05 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-06。V-04 的 10 项在 200% DPI 通过，见 [005 结果](evidence/005-results.md) §10；弹窗初始焦点与 Tab 顺序未验证。
+2026-12-04 T-05 完成。stage 为 work，outcome 为 partial，next 为 work 的 T-06。V-04 的 10 项在 200% DPI 通过，见 [005 结果](../evidence/005-results.md) §10；弹窗初始焦点与 Tab 顺序未验证。
 
-2026-12-04 T-06 完成，work 阶段收口。stage 为 work，outcome 为 partial（AC-01 的选区部分待 G-04，AC-05 的人工项沿用），`execution_done`。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`，基线 `main` 的 `e429617`。依赖版本：auto-ui `ec2dcf32`、auto-lang `cc2df856`、auto-down `680255b`、auto-man `dc6edc4`。最终版本上 V-01～V-05、004 主流程两档 DPI、恢复草稿全部通过，`cargo test --release` 与 `node --test` 通过；记录见 [005 结果](evidence/005-results.md) §11。规范增量 SD-01、SD-02 写入 [`docs/specs/native-paper-workspace.md`](../specs/native-paper-workspace.md)。待评审持有的门槛：复审规范增量与截图；弹窗初始焦点与 Tab 顺序、125% / 150% DPI、真实输入法仍未验证。
+2026-12-04 T-06 完成，work 阶段收口。stage 为 work，outcome 为 partial（AC-01 的选区部分待 G-04，AC-05 的人工项沿用），`execution_done`。工作树 `D:/autostack/auto-pub-plan-005`，分支 `plan/005-native-ui-design-alignment`，基线 `main` 的 `e429617`。依赖版本：auto-ui `ec2dcf32`、auto-lang `cc2df856`、auto-down `680255b`、auto-man `dc6edc4`。最终版本上 V-01～V-05、004 主流程两档 DPI、恢复草稿全部通过，`cargo test --release` 与 `node --test` 通过；记录见 [005 结果](../evidence/005-results.md) §11。规范增量 SD-01、SD-02 写入 [`docs/specs/native-paper-workspace.md`](../../specs/native-paper-workspace.md)。待评审持有的门槛：复审规范增量与截图；弹窗初始焦点与 Tab 顺序、125% / 150% DPI、真实输入法仍未验证。
 
-2026-12-04 补 Linux（WSL2 Ubuntu 22.04 / WSLg）验证，不属于本计划任务。构建、`cargo test --release` 与 `node --test` 通过；应用启动多数在 2～3 秒自行退出（上游观察 O-07，未在真实 Linux 桌面复现）。顺带修正测试脚本 `tests/pdfgeom.py` 的栏行判定（公式上下标被算成右栏行，见 [005 结果](evidence/005-results.md) §12），README 补上 AutoDown 引擎需先构建、Linux 准备步骤。上游观察新增 O-07、O-08，待取号。
+2026-12-04 补 Linux（WSL2 Ubuntu 22.04 / WSLg）验证，不属于本计划任务。构建、`cargo test --release` 与 `node --test` 通过；应用启动多数在 2～3 秒自行退出（上游观察 O-07，未在真实 Linux 桌面复现）。顺带修正测试脚本 `tests/pdfgeom.py` 的栏行判定（公式上下标被算成右栏行，见 [005 结果](../evidence/005-results.md) §12），README 补上 AutoDown 引擎需先构建、Linux 准备步骤。上游观察新增 O-07、O-08，待取号。
 
 2026-12-10 复审恢复。用户授权补齐 005、合并并推送 AutoPub `main`，并授权实现、合入其 G-04 依赖 AutoUI PLAN-168。原实施树已迁至 `D:/autostack/.wt/ui-168/auto-pub`，分支和已有提交保留，便于使用同组 AutoUI。T-02 的真实选区、分隔线和多 DPI，T-05 的键盘焦点与资源变化，以及 T-06 的一致性复审重新打开。现代 AutoMan 下 P-01～P-05 失败，具名诊断 `ace.engine/legacy-retired`；ACE 路径对同样稿仍有语法诊断，历史验收路径待重建后再跑 Windows 原生用例。
 
-2026-12-10 已重建 AutoMan `dc6edc48` 并完成 Windows 和 WSL 会话回归。AutoUI PLAN-168 已合入其本地 `master`，005 的候选实现为 `6ef77f5`。V-02～V-05 实测通过，T-05 已补齐。V-01 的 100% 回放通过，125% 和 150% 在此版本仍待测。stage 为 review，outcome 为 blocked，next 为桌面解锁后复验 V-01，再核对交付。见 [本轮复审](../reviews/005-native-ui-design-alignment.md)。
+2026-12-10 已重建 AutoMan `dc6edc48` 并完成 Windows 和 WSL 会话回归。AutoUI PLAN-168 已合入其本地 `master`，005 的候选实现为 `6ef77f5`。V-02～V-05 实测通过，T-05 已补齐。V-01 的 100% 回放通过，125% 和 150% 在此版本仍待测。stage 为 review，outcome 为 blocked，next 为桌面解锁后复验 V-01，再核对交付。见 [本轮复审](../../reviews/005-native-ui-design-alignment.md)。
 
-2026-12-10 终审通过。125% 和 150% 两档均在 Windows 原生应用各通过 14 项，实测 120 和 144 DPI，结束后已确认恢复 175%。Rust release 工作区 29 项通过、1 项已知 G-02 用例忽略。T-01～T-06 完成，验收绑定实现提交 `6ef77f5` 和已核对的规范增量。见 [终审记录](../reviews/005-native-ui-design-alignment.md) 与 [验收证据](evidence/005-results.md#v-01-的两档-windows-实机补测)。
+2026-12-10 终审通过。125% 和 150% 两档均在 Windows 原生应用各通过 14 项，实测 120 和 144 DPI，结束后已确认恢复 175%。Rust release 工作区 29 项通过、1 项已知 G-02 用例忽略。T-01～T-06 完成，验收绑定实现提交 `6ef77f5` 和已核对的规范增量。见 [终审记录](../../reviews/005-native-ui-design-alignment.md) 与 [验收证据](../evidence/005-results.md#v-01-的两档-windows-实机补测)。
+
+2026-12-10 交付。已快进合入 main，交付提交为 `becb51d7d691ab67483db2f426e491152b4d378c`。已核对受审实现、规范和验收证据，6/6 步完成。交付与清理记录见 [报告](../../reports/005-native-ui-design-alignment.md)。
 
 ## 10. 待澄清事项
 

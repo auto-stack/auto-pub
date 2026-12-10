@@ -19,3 +19,5 @@
 | Rust 工作区 | dev 和 release 各 29 项通过、1 项忽略。忽略的是已有的输入法提交撤销用例 `ime_commit_should_be_undoable`，由 AutoUI PLAN-166 跟踪。 |
 
 实际测试时间与执行环境见 [005 结果](../plans/evidence/005-results.md)；旧的 IME、长稿性能和 Linux 桌面启动缺口由原计划和上游跟踪。
+
+归档与交付范围见 [计划归档](../plans/archived/005-native-ui-design-alignment.md) 和 [交付报告](../reports/005-native-ui-design-alignment.md)。

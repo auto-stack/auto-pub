@@ -21,7 +21,7 @@ affects: [auto-pub]
 ## 界面设计图
 
 - [UI-01 写作工作台](assets/多传感器融合论文工作台.png) 的右栏对应 T-02、T-03。以页码、适合宽度、连续滚动、白纸页及绿色页边标记为参考，验证使用真实页图时的缩放和锚点命中。
-- [UI-03 排版诊断](assets/AutoPub%20双语论文排版诊断.png) 的旧版页提示说明回跳还需要识别正在显示的帧和修订。探针为整合提供帧身份与坐标证据，成品工作台由 [004](004-native-paper-preview-and-export.md) 整合，并在 [005](005-native-ui-design-alignment.md) 按图复验。
+- [UI-03 排版诊断](assets/AutoPub%20双语论文排版诊断.png) 的旧版页提示说明回跳还需要识别正在显示的帧和修订。探针为整合提供帧身份与坐标证据，成品工作台由 [004](004-native-paper-preview-and-export.md) 整合，并在 [005](archived/005-native-ui-design-alignment.md) 按图复验。
 
 ## 目标与交付
 

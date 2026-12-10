@@ -1,6 +1,6 @@
 # 原生论文工作区规范
 
-适用范围：AutoPub 阶段 1 的原生界面（Windows，AutoUI Runtime 的 Rust 组件入口）。来源为 [PLAN-005](../plans/005-native-ui-design-alignment.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md)。
+适用范围：AutoPub 阶段 1 的原生界面（Windows，AutoUI Runtime 的 Rust 组件入口）。来源为 [PLAN-005](../plans/archived/005-native-ui-design-alignment.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md)。
 
 ## SD-01 工作区与视口
 

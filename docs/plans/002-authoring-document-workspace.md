@@ -19,7 +19,7 @@ affects: [auto-pub]
 ## 界面设计图
 
 - [UI-01 写作工作台](assets/多传感器融合论文工作台.png) 的左栏是大纲和文件入口，中栏是带文件页签、行号和当前行的源稿编辑器，底栏显示保存状态。T-01、T-02、T-04 为这些视图提供文件名、脏状态、章节位置、编辑焦点和恢复状态。
-- [UI-02 版式方案](assets/多传感器融合论文版式对照.png) 的左栏为 T-03 提供方案列表和参数字段的参考。方案显式保存后应可重开，稿件仍由同一个文件工作区持有。控件布局由 [004](004-native-paper-preview-and-export.md) 整合，并在 [005](005-native-ui-design-alignment.md) 按图复验。
+- [UI-02 版式方案](assets/多传感器融合论文版式对照.png) 的左栏为 T-03 提供方案列表和参数字段的参考。方案显式保存后应可重开，稿件仍由同一个文件工作区持有。控件布局由 [004](004-native-paper-preview-and-export.md) 整合，并在 [005](archived/005-native-ui-design-alignment.md) 按图复验。
 
 ## 目标与交付
 

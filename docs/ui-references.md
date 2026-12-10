@@ -10,4 +10,4 @@
 | [UI-04a 多传感器融合论文导出](plans/assets/多传感器融合论文导出.png) | 导出主参考。工作台上方的居中弹窗左侧核对方案、版本、页数、文件位置及出版检查，右侧预览真实页面，底部确认保存。 | [004](plans/004-native-paper-preview-and-export.md) |
 | [UI-04b 学术论文 PDF 导出窗口](plans/assets/AutoPub%20学术论文%20PDF%20导出窗口.png) | 与 UI-04a 是同一个导出流程。参考更清楚的字段分组、缩略图分栏和底部操作区，工作台外壳以 UI-01 为准。 | [004](plans/004-native-paper-preview-and-export.md) |
 
-[005 原生界面按图改造](plans/005-native-ui-design-alignment.md) 将图稿与当前实现逐项对照，规定阶段 1 的改造范围和原生截图验收。
+[005 原生界面按图改造](plans/archived/005-native-ui-design-alignment.md) 将图稿与当前实现逐项对照，规定阶段 1 的改造范围和原生截图验收。
