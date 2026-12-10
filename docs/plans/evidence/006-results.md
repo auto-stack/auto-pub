@@ -1,0 +1,74 @@
+# PLAN-006 结果
+
+工作树 `D:/autostack/.wt/pub-006/auto-pub`，分支 `codex/pub-006-ace-publishing`，基线 `5a9c21e`。同级固定检出：AutoUI `d50a3ac3`、AutoLang `f81dae3668`、AutoDown `6cdc263`、AutoMan `43dacde`、AutoWeb `60ff12f`。暂存目录 `D:/autostack/plan-artifacts/plan-006/autopub/`。 [计划](../006-ace-publishing-runtime.md)
+
+## 1. T-01 ACE 出版入口复现（2026-12-10，V-01）
+
+### 输入与工具身份
+
+| 项 | 实际身份 |
+| --- | --- |
+| 样稿 | AutoDown `samples/paper.ad`（`6cdc263`），模板 `templates/*.at` 共 12 个文件、4728 行 |
+| AutoDown 会话 | 主检出 `6cdc263`（已构建 `packages/engine/dist/parser.js`），`PreviewSession.open({ autoEngine: 'ace' })` |
+| ACE 工具 | AutoMan 主检出 `target/debug/auto.exe`，`auto 0.1.0+plan-890-verified-r7-t19-176-g5ad481d-dirty`。**早于 AutoMan HEAD `43dacde`**；HEAD 的结论来自固定检出的源码核对，未另建二进制 |
+| 旧执行端对照 | AutoMan `dc6edc48`，`D:/autostack/.wt/pub-005-legacy/auto-man/target/debug/auto.exe` |
+| Python | AutoPub 主检出 `.tools/venv`（typst 0.15.2） |
+
+### 实际命令与结果
+
+`node v01-ace.mjs <publishing> <paper.ad> <python> ace <out>`：修订 1 `error`，261 ms。
+
+| 最小样例（`AUTO_ACE_CANDIDATE=1`） | 车道 | 退出诊断 |
+| --- | --- | --- |
+| 真实 `main.at` | `AUTO_ACE_SCRIPT_SYS=1` | `ace.sys/text/source.syntax: app::main: expected fn, found ':'`，字节 914 即 `use env: get` 的冒号 |
+| `use env: get` + `fn main()` | sys | 同上，字节 7 |
+| 仅 `fn main() { … }` | sys | `ace.sys/text/source.unsupported: app::main: function return type annotation … is required` |
+| `type R { a: int }` + `fn main() -> int` | sys | `ace.sys/text/source.syntax: app::main: expected return type, found '->'` |
+| `use env: get` + `fn main()` | 未设 SYS（console 候选腿） | `ace.diagnostic/text/source.syntax: expected statement, found use` |
+
+历史失败已重现，与 [005 结果 §13](005-results.md#13-2026-12-10-复审中的出版会话回归) 一致。
+
+### 归属
+
+当前 ACE 没有能直接执行这份多模块模板的入口，缺口在 AutoMan 和 AutoLang，不在 AutoPub 或 AutoDown 的调用方式：
+
+- AutoMan `crates/auto/src/ace_candidate.rs` 的两条脚本车道都只把入口文件的单份源码交给运行时（`run_sys_script_lane` 与 `run_script_on_ace` 的 `AceRequest::simple(&source)`），不做同级模块发现。
+- AutoLang `crates/auto-lang-ace-host/src/lib.rs:600` 把 `app_files` 固定为 `[("main.at", source)]`，闭包只追加 `process`、`syscommon`、`bytes`；`env` 在 sys 标准库中存在但不在这条车道的闭包内。
+- `grammars/auto-source.at` 中 `use <mod>: a, b` 只属于 `age-package`／`auto-packages` 包面；入口单元和脚本面没有任何 `use` 形式。
+- 多单元请求 `AceProjectRequest`／`run_ace_project`（`crates/auto-host-runtime/src/ace_entry.rs:453`、`:673`）已存在，但 auto-man 只在项目测试门里使用，脚本面没有接线。
+- 能跑同级模块的只有 `auto rust` 的转译路径（`discover_project_modules`，包面语法），产物是 Rust 源码，不是直接执行。
+
+AutoDown 原型 README 在 2026-11-22 已记录同一缺口（脚本车道无 record 声明、无多模块导入、sys 车道缺 `str.split`／`.to(str)`）。
+
+### 上游修复条件
+
+同一 `paper.ad` 与 `templates/` 下，`auto main.at` 的某条车道能读入同级模块并返回 `ok: true` 的 publication 信封，或者 AutoDown 的 `evaluatePublication` 改走一个已有的多单元入口。需要 AutoMan 提供带模块发现的脚本入口，AutoLang 让该入口的语法面接受模板使用的导入形式并把 `env` 纳入闭包。取得可验证的 AutoMan 提交后，用本文的 `v01-ace.mjs` 复跑。
+
+## 2. T-02 旁车部分：执行端与会话身份（2026-12-10）
+
+上游交付前，先交付不依赖模板执行的旁车部分。`tools/session-host.mjs`：
+
+- `open` 接受 `engine`（`legacy`｜`ace`），其次取 `AUTOPUB_AUTO_ENGINE`，默认仍是 `legacy`。无效值在检查会话状态之前以 `E_HOST_ENGINE` 拒绝。
+- 执行端绑定会话：`edit` 带不同的 `engine` 返回 `E_HOST_ENGINE`，须关闭后重开。
+- `state`、`edit`、`open`、`toolinfo` 报告 `engine`；`state.engine` 与 `display.manifest.autoEngine` 同源。
+- `toolinfo.autoIdentity` 增加 `auto` 二进制的 SHA-256。版本串可带 `-dirty`，不能区分实际二进制。
+
+`tests/harness.mjs` 的 Python 位置增加 `AUTOPUB_PYTHON` 覆盖，供工作树组使用主检出的 `.tools/venv`。
+
+| 新用例 | 断言 | 实际用时 | 结果 |
+| --- | --- | --- | --- |
+| `E-01` | 默认 `legacy`；`state`、`edit`、`toolinfo` 与清单报告同一执行端；`toolinfo` 散列等于二进制文件散列；会话内切换和无效执行端均被拒 | 4.384 s | 通过 |
+| `E-02` | `ace` 打开真实样稿：修订为 `error`，诊断含 `E_AUTO_RUN` 与 `ace.` 码，`display` 为空，PDF 不可导出，关闭回收；旧执行端另开会话成功，使用新资源根，无诊断 | 3.762 s | 通过 |
+
+首次尝试：`E-01` 在会话已打开时断言无效执行端返回 `E_HOST_ENGINE`，实际返回 `E_HOST_STATE`（7.857 s，失败）。改为先校验执行端后通过。未设置两个二进制环境变量的一次完整运行中两项均失败，随后改为缺省取测试夹具解析的 `auto`。
+
+| 模块 | 结果 | 用时 |
+| --- | --- | --- |
+| `node --test --test-concurrency=1 tests/session.test.mjs`，旧执行端 `dc6edc48` 跑 P-01～P-05，ACE `5ad481d-dirty` 跑 E-02 前半 | 8/8：P-01 5.838 s、P-02 11.072 s、P-03 4.313 s、P-04 6.239 s、P-05 7.081 s、T-01 0.450 s、E-01、E-02 | 43.297 s 墙钟，无构建，发现与清理未单独计时 |
+
+P-01～P-05 沿用既有样例和判定。本轮机器上有其他代理的 AutoLang 构建，未启动 Cargo。
+
+## 3. 待上游后继续
+
+- T-02 的模板执行、T-03 的 V-02／V-03 ACE 对照、T-04 的默认切换与 V-04 均待 §1 的修复条件。
+- AutoMan HEAD `43dacde` 的 `auto` 二进制尚未构建；上游交付后以其版本和散列重新取证。

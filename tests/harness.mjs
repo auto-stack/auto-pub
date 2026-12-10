@@ -9,7 +9,7 @@ import { drive } from './drive.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const AUTODOWN = path.resolve(process.env.AUTOPUB_AUTODOWN ?? path.join(ROOT, '../auto-down/autodown/prototypes/publishing'));
-const PYTHON = process.env.PLAN085_PYTHON ?? path.join(ROOT, '.tools/venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+const PYTHON = process.env.PLAN085_PYTHON ?? process.env.AUTOPUB_PYTHON ?? path.join(ROOT, '.tools/venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const AUTO = process.env.PLAN082_AUTO ?? path.resolve(ROOT, '../auto-man/target/debug', process.platform === 'win32' ? 'auto.exe' : 'auto');
 
 export function env() {

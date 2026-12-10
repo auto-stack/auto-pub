@@ -15,6 +15,8 @@ const fail = (code, message, details) => Object.assign(new Error(message), { cod
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 export const PARAMS = ['fontSize', 'columns', 'paper', 'margin', 'headerText'];
+/** 出版模板执行端：`legacy` 为已验旧 AutoVM，`ace` 为当前 ACE。 */
+export const ENGINES = ['legacy', 'ace'];
 
 /** 校验方案参数；返回归一化后的 params。错误码沿用出版规范的 E_OPTION_*。 */
 export function validateParams(params, template = 'academic') {
@@ -50,6 +52,23 @@ export class SessionHost {
     this.snapshots = new Map();
     this.ready = null;
     this.openArgs = null;
+    this.engine = null;
+  }
+
+  /** 执行端由 open 参数指定，其次取 AUTOPUB_AUTO_ENGINE；默认仍是已验的旧执行端。 */
+  resolveEngine(value) {
+    const engine = value ?? process.env.AUTOPUB_AUTO_ENGINE ?? 'legacy';
+    if (!ENGINES.includes(engine)) throw fail('E_HOST_ENGINE', `engine 须为 ${ENGINES.join(' 或 ')}`);
+    return engine;
+  }
+
+  /** `auto` 可执行文件的 SHA-256。版本串可能带 `-dirty`，散列才区分实际二进制；读不到时为 null。 */
+  async autoIdentity() {
+    const bin = process.env.PLAN082_AUTO ?? 'auto';
+    try {
+      const { stdout } = await promisify(execFile)(bin, ['--version']);
+      return { bin, version: stdout.trim(), sha256: digest(await readFile(bin)) };
+    } catch { return { bin, version: null, sha256: null }; }
   }
 
   modules() {
@@ -69,10 +88,13 @@ export class SessionHost {
     } catch (error) { info.pythonError = String(error.message).split('\n')[0]; }
     try { info.auto = (await run(process.env.PLAN082_AUTO ?? 'auto', ['--version'])).stdout.trim(); }
     catch (error) { info.auto = 'unavailable'; }
+    info.autoIdentity = await this.autoIdentity();
+    info.engine = this.engine;
     return info;
   }
 
   async open(args) {
+    const engine = this.resolveEngine(args.engine);
     if (this.session) throw fail('E_HOST_STATE', '会话已打开，请先关闭');
     const { session: mod, parse } = await this.modules();
     const sourcePath = path.resolve(args.sourcePath);
@@ -82,14 +104,15 @@ export class SessionHost {
       catch (error) { throw fail('E_HOST_SOURCE', `无法读取 ${sourcePath}`, { cause: error.code }); }
     }
     const filename = args.filename ?? path.basename(sourcePath);
-    this.session = await mod.PreviewSession.open({ source: sourcePath, python: this.python, scratch: this.scratch, debounce: args.debounce ?? 140 });
+    this.session = await mod.PreviewSession.open({ source: sourcePath, python: this.python, scratch: this.scratch, debounce: args.debounce ?? 140, autoEngine: engine });
     this.sequence = 0;
     this.snapshots = new Map();
     this.openArgs = { sourcePath, filename, template: args.template ?? 'academic', params: validateParams(args.params, args.template ?? 'academic') };
+    this.engine = engine;
     try {
       const outline = await this.outline({ source, filename });
       const revision = this.edit({ source, filename, template: this.openArgs.template, params: this.openArgs.params });
-      return { root: this.session.root, sourcePath, filename, template: this.openArgs.template, params: this.openArgs.params, outline, ...revision };
+      return { root: this.session.root, sourcePath, filename, template: this.openArgs.template, params: this.openArgs.params, engine, outline, ...revision };
     } catch (error) {
       await this.close();
       throw error;
@@ -98,6 +121,10 @@ export class SessionHost {
 
   edit(args) {
     if (!this.session) throw fail('E_HOST_STATE', '没有打开的会话');
+    // 执行端绑定会话：要换执行端，关闭后重新 open，旧会话的产物不会进入新会话。
+    if (args.engine !== undefined && args.engine !== this.engine) {
+      throw fail('E_HOST_ENGINE', `会话以 ${this.engine} 打开；切换执行端请重新打开`, { engine: this.engine, requested: args.engine });
+    }
     // 未显式给出模板时沿用打开时的模板。
     const template = args.template ?? this.openArgs.template;
     const params = validateParams(args.params, template);
@@ -105,14 +132,15 @@ export class SessionHost {
     const revision = this.session.submit({ source: args.source, filename: args.filename, template, params });
     this.snapshots.set(revision, { source: args.source, filename: args.filename, template, params });
     for (const key of this.snapshots.keys()) if (key < revision - 8) this.snapshots.delete(key);
-    return { revision, sequence: this.sequence };
+    return { revision, sequence: this.sequence, engine: this.engine };
   }
 
   async state() {
     if (!this.session) throw fail('E_HOST_STATE', '没有打开的会话');
     const state = this.session.state();
-    // 页文本体量大且原生端不消费；来源映射保留。
-    return { ...state, display: state.display && { ...state.display,
+    // 页文本体量大且原生端不消费；来源映射保留。engine 是会话实际使用的执行端，
+    // 与 display.manifest.autoEngine 同源；失败版的 display 是同一会话的上次成功版。
+    return { ...state, engine: this.session.autoEngine, display: state.display && { ...state.display,
       pages: state.display.pages.map(({ number, width, height }) => ({ number, width, height })) } };
   }
 
@@ -176,7 +204,8 @@ export class SessionHost {
   async close() {
     const session = this.session;
     this.session = null;
-    if (!session) return { closed: true, already: true };
+    if (!session) return { closed: true, already: true, engine: this.engine };
+    this.engine = null;
     await session.close();
     let released = true;
     try { await access(session.root); released = false; } catch { /* 已删除 */ }

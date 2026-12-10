@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-006
-status: drafting
+status: executing
 feature_name: ace-publishing-runtime
 author: [codex]
 created_at: 2026-12-10
 updated_at: 2026-12-10
-plan_revision: 1
-current_step: 0
+plan_revision: 2
+current_step: 1
 total_steps: 4
 depends_on: []
 affects: [auto-pub, auto-down, auto-man, auto-lang]
@@ -76,8 +76,8 @@ Windows x64、Rust 原生组件、Node JSON Lines 旁车、AutoDown 出版会话
 
 独立计划工作树使用分支 `codex/pub-006-ace-publishing`。
 
-- [ ] T-01 冻结输入并复现 ACE 出版入口。Work 从 AutoDown 候选会话开始，按 V-01 记录当前工具、历史对照和准确归属。关联 AC-01。
-- [ ] T-02 交付 ACE 模板与旁车接入。Work，依赖 T-01。若需要上游修复，带输入、诊断和期望产物交责任仓库，取得可验证版本后接入 `tools/session-host.mjs`。核对执行端配置、会话、清单与缓存身份。关联 AC-01、AC-02。
+- [x] T-01 冻结输入并复现 ACE 出版入口。Work 从 AutoDown 候选会话开始，按 V-01 记录当前工具、历史对照和准确归属。关联 AC-01。
+- [ ] T-02 交付 ACE 模板与旁车接入。旁车的执行端配置与会话身份已交付（E-01、E-02）；模板执行待 AutoMan／AutoLang 的多模块入口，见 [006 结果 §1](evidence/006-results.md#1-t-01-ace-出版入口复现2026-12-10v-01)。Work，依赖 T-01。若需要上游修复，带输入、诊断和期望产物交责任仓库，取得可验证版本后接入 `tools/session-host.mjs`。核对执行端配置、会话、清单与缓存身份。关联 AC-01、AC-02。
 - [ ] T-03 重放出版、错误和版本竞争。Work，依赖 T-02。跑 V-02、V-03，保留 IR、PDF 比较与故障恢复证据。关联 AC-02、AC-03。
 - [ ] T-04 切换默认执行端。Work，依赖 T-03 的对照通过。在候选提交上验证 V-04，核对 README 以及交给 007 的依赖提交与样稿证据。终审复验冻结提交的 V-04、AC-04 和 SD-01。
 
@@ -85,6 +85,8 @@ Windows x64、Rust 原生组件、Node JSON Lines 旁车、AutoDown 出版会话
 
 2026-12-10 册立 r1。用户授权规划 ACE／AGE 适配。`stage: new`，`outcome: pass`（草案就绪），`next: work` 从 T-01 开始。交付验收均待执行。
 
+2026-12-10 `stage: work` r2。T-01 通过，结果见 [006 结果](evidence/006-results.md)。历史失败已重现，当前 ACE 的两条脚本车道都是单文件，模板所需的多模块导入、记录声明和 `env` 不在入口语法面与闭包内。缺口归 AutoMan（带模块发现的脚本入口）与 AutoLang（入口语法面与标准库闭包）。T-02 的旁车部分已交付并通过回归，模板执行起 `blocked`，等待上游可验证的 AutoMan 提交。AC-01 待上游。
+
 ## 10. 待澄清事项
 
-T-01 确定当前阻塞归属和所需上游提交。实际复现指向模板、语言运行时或工具入口时，分别交 AutoDown、AutoLang 或 AutoMan，保留同一输入的可重放证据。
+T-01 已确定当前阻塞归属和所需上游提交。实际复现指向模板、语言运行时或工具入口时，分别交 AutoDown、AutoLang 或 AutoMan，保留同一输入的可重放证据。
