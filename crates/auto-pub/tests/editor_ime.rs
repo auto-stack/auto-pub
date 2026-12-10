@@ -11,12 +11,13 @@ const NONE: EditorModifiers = EditorModifiers { shift: false, control: false, al
 const CTRL: EditorModifiers = EditorModifiers { shift: false, control: true, alt: false, logo: false };
 
 /// 每个用例用自己的编辑器实例（注册表按 key 存放，用例并行运行）。
-struct Editor(&'static str);
+struct Editor(String);
 
 impl Editor {
-    fn new(key: &'static str) -> Self {
+    fn new(key: &str) -> Self {
         ce::ensure_font_system_call();
-        Self::core(key).set_focused(true);
+        let key = ce::storage_key(key);
+        Self::core(&key).set_focused(true);
         Self(key)
     }
 
@@ -27,25 +28,31 @@ impl Editor {
     /// 载入正文并把光标移到末尾。
     fn start_with(&self, source: &str) {
         // 先取实例再进字体系统闭包：闭包内再查注册表会与字体系统锁重入。
-        let core = Self::core(self.0);
+        let core = Self::core(&self.0);
         ce::with_font_system(|fs| core.set_text(source, fs));
         self.feed(EditorInput::KeyPressed { key: EditorKey::End, text: None, modifiers: NONE });
     }
 
     /// 投递一条输入，返回（正文是否变化，当前合成串）。
     fn feed(&self, input: EditorInput) -> (bool, Option<String>) {
-        let core = Self::core(self.0);
+        let core = Self::core(&self.0);
         let mut clipboard = NullClipboard;
         let output = ce::with_font_system(|fs| core.handle_input(fs, input, &mut clipboard));
         (output.text_changed, core.preedit())
     }
 
-    fn ctrl_z(&self) {
-        self.feed(EditorInput::KeyPressed { key: EditorKey::Char('z'), text: None, modifiers: CTRL });
+    fn ctrl(&self, key: char) {
+        self.feed(EditorInput::KeyPressed { key: EditorKey::Char(key), text: None, modifiers: CTRL });
     }
 
     fn text(&self) -> String {
-        Self::core(self.0).text()
+        Self::core(&self.0).text()
+    }
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        ce::code_editor_dispose(&self.0);
     }
 }
 
@@ -76,38 +83,54 @@ fn preedit_keeps_text_and_commit_inserts_once() {
     assert!(changed, "typing resumes after composition ends");
     assert_eq!(editor.text(), format!("{before}中文a"));
 
-    // 撤销能回到键入前的正文（提交文本本身的撤销见下方 G-02 用例）。
-    let mut steps = 0;
-    while editor.text() != format!("{before}中文") && steps < 8 {
-        editor.ctrl_z();
-        steps += 1;
-    }
-    assert_eq!(editor.text(), format!("{before}中文"), "undo removes the typed character (took {steps})");
-    ce::code_editor_dispose("autopub-ime-case-a");
+    editor.ctrl('z');
+    assert_eq!(editor.text(), format!("{before}中文"), "one undo removes only the typed character");
 }
 
-/// 观察到的当前行为（PLAN-001 缺口 G-02，交 AutoUI）：输入法提交的文本不在
-/// 撤销历史里——提交后按 Ctrl+Z 没有任何效果，提交文本无法用撤销移除。
 #[test]
-fn ime_commit_is_not_undoable_current_behaviour() {
+fn ime_commit_undo_preserves_preceding_newline() {
     let editor = Editor::new("autopub-ime-case-b");
-    editor.start_with("abc");
-    assert_eq!(editor.text(), "abc", "text loaded before the commit");
-    assert!(editor.feed(EditorInput::ImeCommit("中".into())).0);
-    assert_eq!(editor.text(), "abc中");
-    editor.ctrl_z();
-    assert_eq!(editor.text(), "abc中", "Ctrl+Z does not undo an IME commit");
-    ce::code_editor_dispose("autopub-ime-case-b");
+    editor.start_with("标题");
+    editor.feed(EditorInput::KeyPressed { key: EditorKey::Enter, text: None, modifiers: NONE });
+    assert_eq!(editor.text(), "标题\n");
+    assert!(editor.feed(EditorInput::ImeCommit("中文".into())).0);
+    assert_eq!(editor.text(), "标题\n中文");
+    editor.ctrl('z');
+    assert_eq!(editor.text(), "标题\n");
+    editor.ctrl('y');
+    assert_eq!(editor.text(), "标题\n中文");
 }
 
-/// 期望行为（G-02 修复后去掉 ignore）：Ctrl+Z 撤销一次输入法提交。
 #[test]
-#[ignore = "G-02: IME commits are missing from the editor undo history (auto-ui code_editor/core/mod.rs ImeCommit arm)"]
 fn ime_commit_should_be_undoable() {
     let editor = Editor::new("autopub-ime-case-c");
     editor.start_with("abc");
     assert!(editor.feed(EditorInput::ImeCommit("中".into())).0);
+    assert!(editor.feed(EditorInput::ImeCommit("文稿".into())).0);
+    assert_eq!(editor.text(), "abc中文稿");
+    editor.ctrl('z');
     assert_eq!(editor.text(), "abc中");
-    editor.ctrl_z();
+    editor.ctrl('z');
     assert_eq!(editor.text(), "abc");
+    editor.ctrl('y');
+    assert_eq!(editor.text(), "abc中");
+    editor.ctrl('y');
+    assert_eq!(editor.text(), "abc中文稿");
+}
+
+#[test]
+fn ime_commit_undo_restores_replaced_selection() {
+    let editor = Editor::new("autopub-ime-case-d");
+    editor.start_with("原稿\n原文");
+    editor.ctrl('a');
+    let original_selection = ce::code_editor_selection(&editor.0).expect("selected source");
+    assert!(editor.feed(EditorInput::ImeCommit("新稿".into())).0);
+    assert_eq!(editor.text(), "新稿");
+    assert!(ce::code_editor_selection(&editor.0).is_none());
+    editor.ctrl('z');
+    assert_eq!(editor.text(), "原稿\n原文");
+    assert_eq!(ce::code_editor_selection(&editor.0), Some(original_selection));
+    editor.ctrl('y');
+    assert_eq!(editor.text(), "新稿");
+    assert!(ce::code_editor_selection(&editor.0).is_none());
 }
