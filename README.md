@@ -14,6 +14,8 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 
 AutoPub 是 Rust 原生窗口（auto-ui-runtime 的 iced 后端），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
 
+编辑器依赖 AutoUI PLAN-168 的原生选区和范围高亮接口。当前出版会话仍使用已验的 AutoVM 路径。AutoMan 已退役旧执行端的版本会报告 `ace.engine/legacy-retired`，此时把 `PLAN082_AUTO` 指向从 AutoMan `dc6edc48` 等支持该项目模板的版本构建的可执行文件。ACE 路径对当前样稿仍有模板语法诊断。
+
 `../auto-down` 必须先装依赖并构建引擎：出版层的 `host/doc-parse.mjs` 引用未入库的 `packages/engine/dist/parser.js`，缺少时会话打不开文档。
 
 ```powershell

@@ -44,7 +44,7 @@ impl App {
             View::Popover {
                 anchor: PopoverAnchor::Widget(Box::new(base)),
                 content: Box::new(self.export_modal()),
-                placement: PopoverPlacement::Modal,
+                placement: PopoverPlacement::ModalExplicit,
                 open: true,
                 on_dismiss: Some(Msg::ExportClose),
             }
@@ -58,7 +58,7 @@ impl App {
         let Some(check) = &self.export else { return View::col().style("w-0 h-0").build() };
         let preset_name = self.presets.selected().map(|p| p.name.clone()).unwrap_or_default();
         let stem = self.doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "未命名".into());
-        let ready = check.blocked.is_none() && self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision);
+        let ready = self.export_ready();
         let field = |label: &str, value: &str| {
             View::row()
                 .spacing(12)
@@ -110,18 +110,28 @@ impl App {
         let right = View::col().spacing(6).style("items-center").child(thumb).child(text(thumb_caption, "text-[11px] text-neutral-600 w-[250px]")).build();
 
         let mut footer = View::row().spacing(8).style("items-center justify-end").child(fill());
-        match &check.blocked {
-            Some(_) => footer = footer.child(View::button_styled("关闭".to_string(), Msg::ExportClose, PRIMARY_OFF)),
-            None => footer = footer
-                .child(View::button_styled("取消".to_string(), Msg::ExportClose, "text-neutral-900 border border-neutral-400 rounded-md px-4 py-1.5 text-sm"))
-                .child(View::button_styled("保存 PDF…".to_string(), Msg::ExportConfirm, if ready { PRIMARY } else { PRIMARY_OFF })),
+        let cancel = View::button_styled(
+            if check.blocked.is_some() { "关闭" } else { "取消" }.to_string(),
+            Msg::ExportClose, "text-neutral-900 border border-neutral-400 rounded-md px-4 py-1.5 text-sm",
+        );
+        footer = footer.child(View::FocusTarget {
+            id: EXPORT_CANCEL.to_owned(), activation: Some(Msg::ExportClose), keys: Vec::new(),
+            on_focus: Some(Msg::ExportFocused(false)), on_blur: None, child: Box::new(cancel),
+        });
+        if ready {
+            footer = footer.child(View::FocusTarget {
+                id: EXPORT_SAVE.to_owned(), activation: Some(Msg::ExportConfirm), keys: Vec::new(),
+                on_focus: Some(Msg::ExportFocused(true)), on_blur: None,
+                child: Box::new(View::button_styled("保存 PDF…".to_string(), Msg::ExportConfirm, PRIMARY)),
+            });
+        } else if check.blocked.is_none() {
+            footer = footer.child(text("保存 PDF…", PRIMARY_OFF));
         }
         View::col()
             .style("w-[760px] gap-0 bg-white rounded-lg border border-neutral-300 shadow-xl")
             .child(
-                View::row().spacing(8).style("items-center px-5 py-3 border-b border-neutral-300")
+                View::row().spacing(8).style("w-full items-center justify-between px-5 py-3 border-b border-neutral-300")
                     .child(text("导出 PDF", "text-base font-bold text-neutral-900"))
-                    .child(fill())
                     .child(tool("×", false, Msg::ExportClose))
                     .build(),
             )
@@ -140,12 +150,17 @@ impl App {
                     .style("items-center px-3 py-2")
                     .child(text("▦ AutoPub", "text-sm font-bold text-neutral-800"))
                     .child(text(format!("— {}", self.title_line()), "text-sm text-neutral-600"))
-                    .child(fill())
-                    .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() || ui_off("gate") { PRIMARY } else { PRIMARY_OFF }))
                     .build(),
             )
             .child(
-                View::row().spacing(4).style("px-3 py-2").child(tab("写作", !layout, Msg::Workspace(false))).child(tab("版式", layout, Msg::Workspace(true))).build(),
+                View::row()
+                    .style("w-full items-center justify-between px-3 py-2")
+                    .child(View::row().spacing(4).child(tab("写作", !layout, Msg::Workspace(false))).child(tab("版式", layout, Msg::Workspace(true))).build())
+                    .child(View::row().spacing(8).style("items-center")
+                        .child(text(self.selected_preset().name, "text-xs text-neutral-700"))
+                        .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() || ui_off("gate") { PRIMARY } else { PRIMARY_OFF }))
+                        .build())
+                    .build(),
             )
             .build()
     }
@@ -157,12 +172,32 @@ impl App {
             row = row.child(self.nav_column(geometry));
         }
         if geometry.editor_w > 0.0 {
-            row = row.child(self.editor_column(geometry));
+            let editor_w = if geometry.narrow { geometry.editor_w } else { geometry.editor_w - DIVIDER_W };
+            row = row.child(self.editor_column(Geometry { editor_w, ..geometry }));
+        }
+        if !geometry.narrow {
+            row = row.child(View::MouseArea {
+                content: Box::new(View::col().style("w-2 h-full bg-[#dedbd3] shrink-0").build()),
+                on_enter: None, on_exit: None, on_double_click: None,
+                on_click: Some(Msg::DividerStart), on_context_menu: None, on_release: None,
+                on_move: None, logical_extent: None, style: None,
+            });
         }
         if geometry.preview_w > 0.0 {
             row = row.child(self.preview_column(geometry));
         }
-        row.build()
+        let panes = row.build();
+        if geometry.narrow {
+            panes
+        } else {
+            View::MouseArea {
+                content: Box::new(panes),
+                on_enter: None, on_exit: Some(Msg::DividerStop), on_double_click: None,
+                on_click: None, on_context_menu: None, on_release: Some(Msg::DividerStop),
+                on_move: Some(auto_ui_runtime::ui::view::PointerMoveHandler::new(|x, _| Msg::DividerMove(x))),
+                logical_extent: None, style: None,
+            }
+        }
     }
 
     fn nav_column(&self, geometry: Geometry) -> View<Msg> {
@@ -377,7 +412,7 @@ impl App {
 
     /// 光标所在块的页边标记；与键盘选中的块相同时只画一个。
     pub(crate) fn caret_marker_shown(&self) -> bool {
-        self.caret_block.is_some() && self.caret_block != self.selected
+        self.caret_block.is_some() && (self.editor_selection.is_some() || self.caret_block != self.selected)
     }
 
     fn status_bar(&self) -> View<Msg> {
@@ -390,8 +425,8 @@ impl App {
         if let Some((origin, page)) = self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| (o.occurrence.as_str(), o.page)) {
             bar = bar.child(text(format!("当前块：{origin} · 第 {page} 页"), "text-xs text-neutral-700"));
         }
-        if self.range_query.is_some() {
-            bar = bar.child(text("已高亮所点块的源稿首行", "text-xs text-emerald-800"));
+        if self.range_revision.is_some() {
+            bar = bar.child(text("已高亮页面块对应的源稿范围", "text-xs text-emerald-800"));
         }
         if let Some(reason) = self.export_blocker().filter(|_| !ui_off("gate")) {
             bar = bar.child(text(format!("导出不可用：{reason}"), "text-xs text-amber-800"));
@@ -497,7 +532,8 @@ impl App {
                 let (w, h) = (page.width * self.zoom, page.height * self.zoom);
                 // 页边标记：键盘或点击选中的块（深色）与光标所在块（浅色）。
                 let marker_y = |index: Option<usize>| index.and_then(|i| self.preview.origins().get(i)).filter(|o| o.page == number).map(|o| o.y * self.zoom);
-                let (selected_y, caret_y) = (marker_y(self.selected), marker_y(self.caret_block.filter(|_| self.caret_marker_shown() && !ui_off("marker"))));
+                let navigation = self.selected.filter(|_| self.editor_selection.is_none() && self.preview.display_is_current());
+                let (selected_y, caret_y) = (marker_y(navigation), marker_y(self.caret_block.filter(|_| self.caret_marker_shown() && !ui_off("marker"))));
                 let marks: Vec<(f32, &str)> = selected_y.map(|y| (y, "bg-emerald-700")).into_iter().chain(caret_y.map(|y| (y, "bg-emerald-400"))).collect();
                 let mut marker = View::col().style("w-2 shrink-0 gap-0");
                 let mut at = 0.0;

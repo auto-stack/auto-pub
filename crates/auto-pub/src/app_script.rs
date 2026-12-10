@@ -1069,6 +1069,17 @@ fn stage_v01(ctx: &Ctx) {
     let wide_narrow = wide["narrow"].as_bool().unwrap_or(true);
     checks.push(json!({ "check": "宽窗口三栏", "pass": three_panes && !wide_narrow, "ui": wide }));
     ctx.shot("v01-01-wide.png");
+    let layout_before_drag = ctx.layout_revision();
+    let divider = |ui: &Value| {
+        ((ui["navW"].as_f64().unwrap_or(0.0) + ui["editorW"].as_f64().unwrap_or(0.0) - 4.0) * scale as f64) as i32
+    };
+    let old_divider = divider(&wide);
+    let old_width = wide["editorW"].as_f64().unwrap_or(0.0);
+    wininput::post_horizontal_drag(hwnd, old_divider, old_divider + (72.0 * scale) as i32, (260.0 * scale) as i32);
+    let resized = wait(&ctx.shared, |s| s.state["ui"]["editorW"].as_f64().is_some_and(|width| (width - old_width - 72.0).abs() < 4.0), 3000);
+    let dragged = get(&ctx.shared, |s| s.state["ui"].clone());
+    checks.push(json!({ "check": "拖动分隔线调整编辑栏且不重排", "pass": resized && ctx.layout_revision() == layout_before_drag, "before": wide, "after": dragged }));
+    wininput::post_horizontal_drag(hwnd, divider(&dragged), old_divider, (260.0 * scale) as i32);
 
     // 大纲 → 源稿：光标到标题行，导航里高亮当前项。
     let headings = get(&ctx.shared, |s| s.state["outline"]["headings"].as_array().cloned().unwrap_or_default());
@@ -1184,18 +1195,48 @@ fn stage_v01(ctx: &Ctx) {
     ctx.command(Cmd::Exit);
 }
 
-/// V-05：单块双向联动。编辑器读不到选区两端（G-04），源稿一侧按光标所在块验证。
+/// V-05：单块双向联动，分别验证真实选区、重复出现和旧版本。
 fn stage_v05(ctx: &Ctx) {
     let Some((hwnd, scale)) = open_sample(ctx) else { return };
     resize(ctx, hwnd, scale, 1600.0, 1000.0);
     let mut checks = Vec::new();
-    let source = get(&ctx.shared, |s| s.editor_text.clone());
+    let original = get(&ctx.shared, |s| s.editor_text.clone());
+    let source = original.replace("时间基准 Time Base", "时间基准😀 Time Base");
+    if ctx.edit(source.clone()).is_none() { ctx.abort("selection fixture did not settle"); return };
     let lines: Vec<&str> = source.split_inclusive('\n').collect();
 
     // 光标所在块 → 页面标记。
     let headings = get(&ctx.shared, |s| s.state["outline"]["headings"].as_array().cloned().unwrap_or_default());
     let time_index = headings.iter().position(|h| h["id"] == "sec-time").unwrap_or(0);
     let time_line = headings[time_index]["line"].as_u64().unwrap_or(0) as usize;
+
+    let Some(line) = lines.get(time_line) else { ctx.abort("selection line missing"); return };
+    let Some(emoji_byte) = line.find('😀') else { ctx.abort("selection emoji missing"); return };
+    let emoji_col = line[..emoji_byte].chars().count();
+    let revision = ctx.layout_revision();
+    let mut selections = Vec::new();
+    for (column, arrow) in [(emoji_col, EditorKey::Right), (emoji_col + 1, EditorKey::Left)] {
+        ctx.command(Cmd::SetCursor(time_line, column));
+        wait(&ctx.shared, |s| s.cursor.is_some_and(|(l, c, _)| l == time_line && c == column), 1000);
+        ctx.command(Cmd::ExtendSelection(vec![arrow]));
+        wait(&ctx.shared, |s| !s.state["selection"].is_null(), 1500);
+        selections.push(get(&ctx.shared, |s| json!({
+            "selection": s.state["selection"], "block": s.state["ui"]["caretBlock"], "marker": s.state["ui"]["caretMarkerShown"],
+        })));
+    }
+    let expected = json!({ "start": [time_line, emoji_byte], "end": [time_line, emoji_byte + '😀'.len_utf8()] });
+    checks.push(json!({ "check": "正反方向选中同一非 BMP 字符并联动页面",
+        "pass": selections[0] == selections[1] && selections[0]["selection"] == expected
+            && selections[0]["block"]["node"] == "sec-time" && selections[0]["marker"] == true
+            && ctx.layout_revision() == revision,
+        "observed": selections, "expected": expected }));
+    ctx.command(Cmd::SetCursor(time_line, emoji_col));
+    wait(&ctx.shared, |s| s.state["selection"].is_null(), 1000);
+    ctx.command(Cmd::ExtendSelection(vec![EditorKey::Up, EditorKey::Up]));
+    wait(&ctx.shared, |s| !s.state["selection"].is_null(), 1500);
+    let cross = get(&ctx.shared, |s| json!({ "selection": s.state["selection"], "marker": s.state["ui"]["caretMarkerShown"] }));
+    checks.push(json!({ "check": "跨块选区保留文本选区并清除页面标记",
+        "pass": !cross["selection"].is_null() && cross["marker"] == false && ctx.layout_revision() == revision, "actual": cross }));
     let before = count(&ctx.shared, "link.block");
     ctx.command(Cmd::SetCursor(time_line + 1, 4));
     wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "link.block").count() > before, 8000);
@@ -1299,7 +1340,7 @@ fn stage_v05(ctx: &Ctx) {
 
     // 文字选区与跨块选区：编辑器没有选区两端接口（G-04），保持待完成。
     let pass = checks.iter().all(|c| c["pass"] == true);
-    ctx.log("v05.done", json!({ "pass": pass, "checks": checks, "pending": "正反向选区、跨块选区（G-04：读不到选区两端）", "dpi": get(&ctx.shared, |s| s.dpi) }));
+    ctx.log("v05.done", json!({ "pass": pass, "checks": checks, "dpi": get(&ctx.shared, |s| s.dpi) }));
     ctx.command(Cmd::Exit);
 }
 
@@ -1569,6 +1610,10 @@ fn open_export(ctx: &Ctx) -> Value {
 /// 点「保存 PDF…」并在系统对话框里应答。返回（是否出现对话框，应答结果）。
 fn confirm_export(ctx: &Ctx, thread: u32, target: &Path, accept: bool) -> (bool, String) {
     ctx.command(Cmd::ExportConfirm);
+    answer_export_dialog(thread, target, accept)
+}
+
+fn answer_export_dialog(thread: u32, target: &Path, accept: bool) -> (bool, String) {
     let mut found = false;
     for _ in 0..60 {
         std::thread::sleep(Duration::from_millis(100));
@@ -1616,7 +1661,18 @@ fn stage_v04(ctx: &Ctx) {
     let target = dir.join("paper.pdf");
     let _ = std::fs::remove_file(&target);
     let before = count(&ctx.shared, "export.written") + count(&ctx.shared, "export.failed") + count(&ctx.shared, "export.stopped") + count(&ctx.shared, "export.cancelled");
-    let (found, outcome) = confirm_export(ctx, thread, &target, true);
+    let initial = last(&ctx.shared, "export.focus");
+    wininput::post_key(hwnd, 0x09, false);
+    let forward = wait(&ctx.shared, |s| s.state["export"]["saveFocused"] == true, 1500);
+    wininput::post_shift_keys(hwnd, &[0x09]);
+    let reverse = wait(&ctx.shared, |s| s.state["export"]["saveFocused"] == false, 1500);
+    wininput::post_key(hwnd, 0x09, false);
+    let returned = wait(&ctx.shared, |s| s.state["export"]["saveFocused"] == true, 1500);
+    checks.push(json!({ "check": "初始焦点在取消，Tab 与 Shift+Tab 在弹窗内循环",
+        "pass": initial.as_ref().is_some_and(|event| event["control"] == "cancel") && forward && reverse && returned,
+        "initial": initial, "forward": forward, "reverse": reverse, "returned": returned }));
+    wininput::post_key(hwnd, 0x0D, false);
+    let (found, outcome) = answer_export_dialog(thread, &target, true);
     export_finished(ctx, before);
     let written = last(&ctx.shared, "export.written");
     let file_hash = sha256_file(&target);
@@ -1656,6 +1712,24 @@ fn stage_v04(ctx: &Ctx) {
     let last_written = last(&ctx.shared, "export.written");
     checks.push(json!({ "check": "同意覆盖写出当前 PDF", "pass": accepted["promptSeen"] == true && kept_hash.is_some() && kept_hash.as_deref() == last_written.as_ref().and_then(|w| w["sha256"].as_str()),
         "accepted": accepted, "fileHash": kept_hash, "written": last_written }));
+
+    let image = ctx.out.join("paper/assets/fusion.svg");
+    if let Ok(original) = std::fs::read(&image) {
+        let _modal = open_export(ctx);
+        let mut changed = original.clone();
+        changed.extend_from_slice(b"\n");
+        let replacement = std::fs::write(&image, changed).is_ok();
+        let stopped_before = count(&ctx.shared, "export.stopped");
+        ctx.command(Cmd::ExportConfirm);
+        let rejected = wait(&ctx.shared, move |s| s.events.iter().filter(|event| event["kind"] == "export.stopped").count() > stopped_before, 1500);
+        let restored = std::fs::write(&image, original).is_ok();
+        let stopped = last(&ctx.shared, "export.stopped");
+        checks.push(json!({ "check": "确认期间图片变化关闭写入并保留目标", "pass": replacement && restored && rejected
+            && stopped.as_ref().is_some_and(|event| event["reason"].as_str().is_some_and(|reason| reason.contains("图片已变化")))
+            && sha256_file(&kept) == kept_hash, "stopped": stopped }));
+    } else {
+        checks.push(json!({ "check": "确认期间图片变化关闭写入并保留目标", "pass": false, "reason": "样稿图片缺失" }));
+    }
 
     // 可识别警告：检查项列出警告，仍可确认导出。
     let warned = ctx.edit(warning);

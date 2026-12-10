@@ -65,6 +65,7 @@ mod imp {
     pub static SEEN_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     pub static SEEN_LEAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     static CTRL_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static SHIFT_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     unsafe extern "system" fn subclass_proc(window: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
         match msg {
@@ -80,19 +81,27 @@ mod imp {
             }
             _ => {}
         }
-        let armed = CTRL_ARMED.load(std::sync::atomic::Ordering::SeqCst) && matches!(msg, 0x0100 | 0x0101) && wparam.0 != 0xA2;
+        let key = matches!(msg, 0x0100 | 0x0101);
+        let ctrl = key && wparam.0 != 0xA2 && CTRL_ARMED.load(std::sync::atomic::Ordering::SeqCst);
+        let shift = key && wparam.0 != 0xA0 && SHIFT_ARMED.load(std::sync::atomic::Ordering::SeqCst);
         let mut saved = [0u8; 256];
-        if armed {
+        if ctrl || shift {
             unsafe {
                 let _ = GetKeyboardState(&mut saved);
                 let mut state = saved;
-                state[0x11] |= 0x80;
-                state[0xA2] |= 0x80;
+                if ctrl {
+                    state[0x11] |= 0x80;
+                    state[0xA2] |= 0x80;
+                }
+                if shift {
+                    state[0x10] |= 0x80;
+                    state[0xA0] |= 0x80;
+                }
                 let _ = SetKeyboardState(&state);
             }
         }
         let result = unsafe { DefSubclassProc(window, msg, wparam, lparam) };
-        if armed {
+        if ctrl || shift {
             unsafe { let _ = SetKeyboardState(&saved); }
         }
         result
@@ -110,6 +119,17 @@ mod imp {
         // 界面线程可能在数帧之后才处理这组消息，置位窗口留足余量。
         std::thread::sleep(std::time::Duration::from_millis(700));
         CTRL_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn post_shift_keys(raw: isize, keys: &[u16]) {
+        SHIFT_ARMED.store(true, std::sync::atomic::Ordering::SeqCst);
+        post_vk(raw, 0xA0, false);
+        for &key in keys {
+            post_key(raw, key, false);
+        }
+        post_vk(raw, 0xA0, true);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        SHIFT_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn seen_counts() -> (u32, u32, u32) {
@@ -212,6 +232,18 @@ mod imp {
             PostMessageW(hwnd(raw), 0x0201, WPARAM(1), at(x, y)).ok();
             PostMessageW(hwnd(raw), 0x0202, WPARAM(0), at(x, y)).ok();
         }
+    }
+
+    pub fn post_horizontal_drag(raw: isize, from: i32, to: i32, y: i32) {
+        let _ = post_mouse_move(raw, from, y);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        unsafe { PostMessageW(hwnd(raw), 0x0201, WPARAM(1), at(from, y)).ok() };
+        for x in [(from + to) / 2, to] {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            unsafe { PostMessageW(hwnd(raw), 0x0200, WPARAM(1), at(x, y)).ok() };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        unsafe { PostMessageW(hwnd(raw), 0x0202, WPARAM(0), at(to, y)).ok() };
     }
 
     fn key_lparam(vk: u16, up: bool) -> isize {
@@ -562,6 +594,8 @@ pub mod imp {
         false
     }
     pub fn post_ctrl_key(_: isize, _: u16) {}
+    pub fn post_shift_keys(_: isize, _: &[u16]) {}
+    pub fn post_horizontal_drag(_: isize, _: i32, _: i32, _: i32) {}
     pub fn seen_counts() -> (u32, u32, u32) {
         (0, 0, 0)
     }

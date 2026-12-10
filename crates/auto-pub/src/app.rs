@@ -10,10 +10,11 @@ use auto_pub::presets::{Preset, PresetError, PresetsFile};
 use auto_pub::recover::{Draft, RecoveryStore, DRAFT_SCHEMA};
 use auto_pub::preview::{Diag, PreviewEvent, PreviewModel, Status};
 use auto_pub::wininput;
-use auto_ui_runtime::ui::code_editor;
+use auto_ui_runtime::ui::code_editor::{self, EditorInput, EditorKey, EditorModifiers, EditorPosition, EditorRange, NullClipboard};
 use auto_ui_runtime::ui::style;
 use auto_ui_runtime::ui::view::ScrollMetrics;
 use auto_ui_runtime::ui::{Component, View};
+use auto_ui_runtime::ui::component::FocusRequest;
 #[path = "app_view.rs"]
 mod app_view;
 #[path = "app_script.rs"]
@@ -22,13 +23,16 @@ mod app_script;
 use app_script as script;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}};
 use std::time::{Duration, Instant};
 
 pub const EDITOR_KEY: &str = "autopub-editor";
+const EXPORT_CANCEL: &str = "autopub-export-cancel";
+const EXPORT_SAVE: &str = "autopub-export-save";
 const PAGE_GAP: f32 = 24.0;
 /// 导航栏的逻辑宽度；其余宽度由 [`Geometry`] 按窗口宽度推算。
 const NAV_W: f32 = 248.0;
+const DIVIDER_W: f32 = 8.0;
 /// 页面两侧留白、页边标记列与间距合计的逻辑像素。
 const PAGE_CHROME: f32 = 72.0;
 /// 窗口逻辑宽度低于此值时为窄窗口：正文与预览一次只显示一个。
@@ -85,6 +89,8 @@ pub enum Msg {
     ExportStart,
     ExportConfirm,
     ExportClose,
+    ExportTab,
+    ExportFocused(bool),
     Notice(usize),
     Preset(String),
     SavePresets,
@@ -100,6 +106,9 @@ pub enum Msg {
     NavTab(bool),
     NarrowPane(bool),
     PageStep(i32),
+    DividerStart,
+    DividerMove(f32),
+    DividerStop,
     LayoutField(String, String),
     ToPage,
     ToSource,
@@ -171,6 +180,7 @@ pub enum Cmd {
     FitWidth,
     PageStep(i32),
     SetCursor(usize, usize),
+    ExtendSelection(Vec<EditorKey>),
     NavToggle,
     NavTab(bool),
     Workspace(bool),
@@ -218,6 +228,9 @@ pub struct App {
     outline: Option<Outline>,
     pdf: Option<PdfDoc>,
     export: Option<ExportCheck>,
+    export_save_focused: bool,
+    export_focus_request: Option<FocusRequest>,
+    export_focus_epoch: Arc<AtomicU64>,
     notice: Option<Notice>,
     pub(crate) zoom: f32,
     fit_width: bool,
@@ -233,10 +246,9 @@ pub struct App {
     /// 光标所在块在来源映射里的下标；只在显示版本有效时有值。
     caret_block: Option<usize>,
     caret_heading: Option<usize>,
-    /// 页面 → 源稿后放进查找栏的着色模式，及其绑定的文档与显示修订。
-    range_query: Option<String>,
-    range_doc_revision: Option<u64>,
-    range_display_revision: Option<u64>,
+    /// 源稿范围高亮绑定的文档与显示修订。
+    range_revision: Option<(u64, u64)>,
+    editor_selection: Option<EditorRange>,
     page_index: u32,
     viewport_h: f32,
     workspace_layout: bool,
@@ -244,6 +256,8 @@ pub struct App {
     nav_tab_files: bool,
     was_narrow: bool,
     narrow_preview: bool,
+    editor_fraction: Option<f32>,
+    divider_dragging: bool,
     /// 定位后需要把光标滚进可见区域；组件入口没有编辑器滚动通道（G-01），
     /// 用光标矩形读回位置，向编辑器投递滚轮逼近。
     editor_follow: Option<Instant>,
@@ -300,6 +314,28 @@ fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn verify_export_images(source: Option<&Path>, manifest: &Value) -> Result<(), String> {
+    let Some(images) = manifest["images"].as_array().filter(|images| !images.is_empty()) else {
+        return Ok(());
+    };
+    let root = source.and_then(Path::parent).and_then(|path| path.canonicalize().ok())
+        .ok_or("无法核对稿件资源所在目录")?;
+    for image in images {
+        let name = image["name"].as_str().ok_or("出版清单缺少图片路径")?;
+        let expected = image["sha256"].as_str().ok_or("出版清单缺少图片散列")?;
+        if name.split('/').any(|part| part.is_empty() || matches!(part, "." | "..") || part.contains(['\\', ':', '\0'])) {
+            return Err(format!("出版清单中的图片路径无效：{name}"));
+        }
+        let actual = root.join(name).canonicalize().ok()
+            .filter(|path| path.starts_with(&root) && path.is_file())
+            .and_then(|path| DiskStamp::of(&path).ok());
+        if !actual.is_some_and(|stamp| stamp.hash == expected) {
+            return Err(format!("图片已变化：{name}。请重新排版后再导出"));
+        }
+    }
+    Ok(())
+}
+
 /// 诊断消息里点名的东西：`unknown node: X`、`Image not found: X`、
 /// `duplicated bibliography key: X` 等冒号后的最后一个词。
 fn diagnostic_token(message: &str) -> Option<String> {
@@ -315,18 +351,19 @@ fn block_occurrence(message: &str) -> Option<String> {
     Some(tail[..end].to_string())
 }
 
-/// 把一段文字按字面转成正则，交给编辑器的查找着色。
-fn regex_escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    for c in text.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' || c.is_whitespace() {
-            out.push(c);
-        } else {
-            out.push('\\');
-            out.push(c);
-        }
-    }
-    out
+fn editor_position(text: &str, offset: u64) -> Option<EditorPosition> {
+    let prefix = text.get(..usize::try_from(offset).ok()?)?;
+    Some(EditorPosition {
+        line: prefix.bytes().filter(|&byte| byte == b'\n').count(),
+        byte: prefix.rsplit('\n').next()?.len(),
+    })
+}
+
+fn text_byte(text: &str, point: EditorPosition) -> Option<u64> {
+    let mut lines = text.split('\n');
+    let line_start = lines.by_ref().take(point.line).map(|line| line.len() + 1).sum::<usize>();
+    let line = lines.next()?;
+    line.is_char_boundary(point.byte).then_some((line_start + point.byte) as u64)
 }
 
 fn untitled_path() -> PathBuf {
@@ -643,7 +680,11 @@ impl App {
     /// 页面 → 源稿：先取显示版本对应的源稿快照，再核对当前稿同一范围是否未变。
     fn jump_from_page(&mut self, index: usize, path: &str) {
         let Some(origin) = self.preview.origins().get(index).cloned() else { return };
-        let Some(range) = origin.origin.clone() else { return };
+        let Some(range) = origin.origin.clone().filter(|range| self.is_document_range(range)) else {
+            self.clear_range();
+            self.selected = None;
+            return;
+        };
         let Some(display_revision) = self.preview.display.as_ref().map(|d| d.revision) else { return };
         self.selected = Some(index);
         let base = json!({ "path": path, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "page": origin.page, "sourceStart": range.start });
@@ -686,37 +727,34 @@ impl App {
         self.record("jump.source", base);
     }
 
-    /// 页面 → 源稿的范围高亮。编辑器没有按范围着色的接口（AutoUI 缺口 G-04），
-    /// 把范围首行按字面放进查找栏着色；跨行范围只着色首行。只对当前有效的显示版本设置，
-    /// 文档或显示修订变化后由 [`App::poll`] 清除。
+    /// 页面 → 源稿。范围着色独立于查找，绑定当前文档和预览版本。
     fn show_range(&mut self, range: &SourceOrigin) -> Value {
+        self.clear_range();
         let text = &self.doc.text;
         let piece = text.get(range.start.utf8 as usize..range.end.utf8 as usize).unwrap_or("");
         let first = piece.lines().next().unwrap_or("").trim();
-        let (line0, _) = line_col(text, range.start.utf16 as usize);
-        let (line_end, _) = line_col(text, (range.end.utf16 as usize).saturating_sub(1));
-        let current = self.preview.display_is_current();
-        let shown = current && first.chars().count() >= 2;
-        if shown {
-            self.query = regex_escape(first);
-            self.range_query = Some(self.query.clone());
-            self.range_doc_revision = Some(self.doc.revision);
-            self.range_display_revision = self.preview.display.as_ref().map(|d| d.revision);
+        let start = editor_position(text, range.start.utf8);
+        let end = editor_position(text, range.end.utf8);
+        if let (Some(start), Some(end), Some(revision)) = (start, end, self.current_display_revision()) {
+            if code_editor::code_editor_set_range_highlight(EDITOR_KEY, Some(EditorRange { start, end })) {
+                self.range_revision = Some((self.doc.revision, revision));
+            }
         }
-        json!({ "line0": line0, "lineEnd": line_end, "firstLine": first, "highlight": shown, "displayIsCurrent": current })
+        let point = |position: EditorPosition| [position.line, position.byte];
+        json!({ "start": start.map(point), "end": end.map(point), "firstLine": first,
+            "highlight": self.range_revision.is_some(), "displayIsCurrent": self.preview.display_is_current() })
     }
 
     fn clear_range(&mut self) {
-        let (doc, display) = (self.range_doc_revision, self.range_display_revision);
-        if let Some(query) = self.range_query.take() {
-            if self.query == query {
-                self.query = String::new();
-            }
-            self.range_doc_revision = None;
-            self.range_display_revision = None;
+        if let Some((doc, display)) = self.range_revision.take() {
+            code_editor::code_editor_set_range_highlight(EDITOR_KEY, None);
             self.record("link.cleared", json!({ "kind": "range", "rangeDocRevision": doc, "rangeDisplayRevision": display, "docRevision": self.doc.revision,
                 "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "displayIsCurrent": self.preview.display_is_current() }));
         }
+    }
+
+    fn current_display_revision(&self) -> Option<u64> {
+        self.preview.display.as_ref().filter(|_| self.preview.display_is_current()).map(|display| display.revision)
     }
 
     /// 定位后让编辑器把光标滚到可见区域。
@@ -786,6 +824,29 @@ impl App {
         origin_for_offset(self.preview.origins(), offset as u64)
     }
 
+    fn is_document_range(&self, range: &SourceOrigin) -> bool {
+        range.kind == "source" && self.preview.source_path.as_deref() == Some(Path::new(&range.file))
+    }
+
+    fn linked_block(&self, selection: Option<EditorRange>, line: usize, col: usize) -> Option<usize> {
+        if let Some(selection) = selection {
+            let start = text_byte(&self.doc.text, selection.start)?;
+            let end = text_byte(&self.doc.text, selection.end)?;
+            let origins = self.preview.origins();
+            let contains = |origin: &Origin| {
+                origin.origin.as_ref().is_some_and(|range| {
+                    self.is_document_range(range) && range.start.utf8 <= start && end <= range.end.utf8
+                })
+            };
+            return self.selected.filter(|&index| origins.get(index).is_some_and(contains))
+                .or_else(|| origins.iter().enumerate().filter(|(_, origin)| contains(origin))
+                    .min_by(|(_, left), (_, right)| left.page.cmp(&right.page)
+                        .then(left.y.total_cmp(&right.y)).then(left.x.total_cmp(&right.x)))
+                    .map(|(index, _)| index));
+        }
+        self.caret_block_index(line, col)
+    }
+
     /// 工作台几何。窄窗口由 [`App::poll`] 折叠导航栏。
     fn geometry(&self) -> Geometry {
         let window_w = style::theme::window_width().max(320.0);
@@ -795,7 +856,7 @@ impl App {
         let (editor_w, preview_w) = if narrow {
             if self.narrow_preview { (0.0, room) } else { (room, 0.0) }
         } else {
-            let editor_w = (room * 0.38).clamp(360.0, 720.0);
+            let editor_w = (room * self.editor_fraction.unwrap_or(0.38)).clamp(360.0, (room - 320.0).clamp(360.0, 960.0));
             (editor_w, room - editor_w)
         };
         Geometry { window_w, narrow, nav_w, editor_w, preview_x: nav_w + editor_w, preview_w }
@@ -823,10 +884,11 @@ impl App {
     fn jump_to_page(&mut self) {
         let Some((line, col, _)) = code_editor::code_editor_cursor(EDITOR_KEY) else { return };
         let offset = utf16_of(&self.doc.text, line, col);
-        let origins = self.preview.origins().to_vec();
-        let Some(index) = origin_for_offset(&origins, offset as u64) else { return };
+        let selection = code_editor::code_editor_selection(EDITOR_KEY);
+        let Some(index) = self.linked_block(selection, line, col)
+            .filter(|_| selection.is_none() || self.preview.display_is_current()) else { return };
         self.set_selected(index);
-        let origin = &origins[index];
+        let origin = &self.preview.origins()[index];
         self.record(
             "jump.page",
             json!({ "cursor": [line, col], "utf16": offset, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "page": origin.page,
@@ -960,9 +1022,28 @@ impl App {
             None => Value::Null,
             Some(check) => json!({ "docRevision": check.doc_revision, "dirty": check.dirty, "preset": check.preset, "displayRevision": check.display_revision,
                 "blocked": check.blocked, "pdfHash": check.pdf_hash, "manifestHash": check.manifest_hash, "pages": check.pages, "warnings": check.warnings, "checks": check.checks,
-                "pdfReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision),
+                "pdfReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision), "saveFocused": self.export_save_focused,
                 "thumbReady": self.pdf.as_ref().map(|p| p.revision) == Some(check.display_revision) && self.preview.page(1).is_some() }),
         }
+    }
+
+    fn export_ready(&self) -> bool {
+        self.export.as_ref().is_some_and(|check| {
+            check.blocked.is_none() && self.pdf.as_ref().map(|pdf| pdf.revision) == Some(check.display_revision)
+        })
+    }
+
+    fn focus_export(&mut self, save: bool) {
+        let target = if save { EXPORT_SAVE } else { EXPORT_CANCEL };
+        let epoch = self.export_focus_epoch.fetch_add(1, Ordering::Relaxed) + 1;
+        self.export_focus_request = Some(FocusRequest::new(target.to_owned(), self.export_focus_epoch.clone(), epoch));
+    }
+
+    fn close_export(&mut self) {
+        self.export = None;
+        self.export_save_focused = false;
+        self.export_focus_request = None;
+        self.export_focus_epoch.fetch_add(1, Ordering::Relaxed);
     }
 
     fn export_start(&mut self) {
@@ -993,6 +1074,8 @@ impl App {
             self.preview.request_pdf();
         }
         self.notice = None;
+        self.export_save_focused = false;
+        self.focus_export(false);
         self.record("export.opened", self.export_json());
     }
 
@@ -1001,13 +1084,15 @@ impl App {
     fn publish_checks(&self) -> Vec<Value> {
         let diagnostics = &self.preview.diagnostics;
         let has = |codes: &[&str]| diagnostics.iter().find(|d| codes.contains(&d.code.as_str()));
-        let manifest = self.preview.display.as_ref().map(|d| &d.manifest);
+        let current = self.preview.display_is_current();
+        let manifest = self.preview.display.as_ref().filter(|_| current).map(|d| &d.manifest);
         let array = |key: &str| manifest.and_then(|m| m.get(key)).and_then(|v| v.as_array());
         let row = |name: &str, state: &str, detail: String| json!({ "name": name, "state": state, "detail": detail });
         let mut checks = vec![];
         checks.push(match has(&["E_REF_DANGLING", "E_CITE_AMBIGUOUS", "E_BIB_ENTRY"]) {
             Some(d) => row("引用", "blocked", format!("{}：{}", d.code, Self::diag_text(d))),
-            None => row("引用", "pass", "当前修订排版成功，没有悬空引用".into()),
+            None if current => row("引用", "pass", "当前修订排版成功，没有悬空引用".into()),
+            None => row("引用", "unknown", "当前修订没有可供核对的排版结果".into()),
         });
         checks.push(match has(&["W_FONT_MISSING"]) {
             Some(d) => row("字体", "warn", Self::diag_text(d)),
@@ -1060,11 +1145,11 @@ impl App {
         if pdf.revision != check.display_revision || sha256_hex(&pdf.bytes) != check.pdf_hash {
             return Err("PDF 字节与预览的散列不一致".into());
         }
-        Ok(())
+        verify_export_images(self.preview.source_path.as_deref(), &display.manifest)
     }
 
     fn export_stop(&mut self, reason: String) {
-        self.export = None;
+        self.close_export();
         self.notice("export", format!("导出已停止：{reason}。请重新打开导出并确认。"), vec![("知道了", Action::Cancel)]);
         self.record("export.stopped", json!({ "reason": reason }));
     }
@@ -1079,7 +1164,7 @@ impl App {
         let answer = auto_ui_runtime::ui::dialog::save(&format!("{stem}.pdf"));
         self.record("dialog", json!({ "kind": "export", "path": answer, "cancelled": answer.is_empty() }));
         if answer.is_empty() {
-            self.export = None;
+            self.close_export();
             self.record("export.cancelled", json!({}));
             return;
         }
@@ -1093,7 +1178,7 @@ impl App {
             return;
         };
         let target = PathBuf::from(&answer);
-        self.export = None;
+        self.close_export();
         match write_atomic(&target, &pdf.bytes).and_then(|_| DiskStamp::of(&target)) {
             Ok(written) => {
                 let ok = written.hash == check.pdf_hash;
@@ -1364,16 +1449,15 @@ impl App {
         }
         let geometry = self.geometry();
         // 联动高亮绑定文档与显示修订；任一变化或显示版本失效即清除。
-        if self.range_query.is_some()
-            && (self.range_doc_revision != Some(self.doc.revision)
-                || self.range_display_revision != self.preview.display.as_ref().map(|d| d.revision)
-                || !self.preview.display_is_current()
-                || self.range_query.as_deref() != Some(self.query.as_str()))
-        {
+        self.editor_selection = code_editor::code_editor_selection(EDITOR_KEY);
+        if self.range_revision.is_some()
+            && (self.range_revision != self.current_display_revision().map(|revision| (self.doc.revision, revision))
+                || self.editor_selection.is_some()) {
             self.clear_range();
         }
         let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
-        let caret_block = cursor.and_then(|(line, col, _)| self.caret_block_index(line, col)).filter(|_| self.preview.display_is_current());
+        let caret_block = cursor.and_then(|(line, col, _)| self.linked_block(self.editor_selection, line, col))
+            .filter(|_| self.preview.display_is_current());
         if caret_block != self.caret_block {
             self.caret_block = caret_block;
             let origin = caret_block.and_then(|i| self.preview.origins().get(i));
@@ -1394,12 +1478,14 @@ impl App {
         } else if self.page_index > total_pages {
             self.page_index = total_pages;
         }
-        let selection = cursor.filter(|(_, _, bytes)| *bytes > 0).map(|(line, col, bytes)| json!({ "from": [line, col], "utf8Bytes": bytes }));
+        let selection = self.editor_selection.map(|range| json!({
+            "start": [range.start.line, range.start.byte], "end": [range.end.line, range.end.byte],
+        }));
         let ui = json!({ "workspace": if self.workspace_layout { "layout" } else { "writing" }, "navOpen": self.nav_open, "navTab": if self.nav_tab_files { "files" } else { "outline" },
             "narrow": geometry.narrow, "narrowPreview": self.narrow_preview, "windowW": geometry.window_w, "navW": geometry.nav_w, "editorW": geometry.editor_w,
             "previewX": geometry.preview_x, "previewW": geometry.preview_w, "pageIndex": self.page_index, "viewportH": self.viewport_h,
             "caretBlock": self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page })),
-            "caretMarkerShown": self.caret_marker_shown(), "rangeHighlight": self.range_query.is_some(), "query": self.query,
+            "caretMarkerShown": self.caret_marker_shown(), "rangeHighlight": self.range_revision.is_some(), "query": self.query,
             "editorFollow": self.editor_follow.is_some(), "caretY": code_editor::code_editor_with(EDITOR_KEY, |core| core.caret_rect()).flatten().map(|r| r.y) });
         let config = self.preview.display.as_ref().and_then(|d| d.manifest.get("config")).cloned().unwrap_or(Value::Null);
         let layout_json = json!({ "template": self.selected_preset().template, "templateVersion": self.selected_preset().template_version, "params": self.selected_preset().params,
@@ -1458,7 +1544,7 @@ impl App {
                 Cmd::SaveAs => self.on(Msg::SaveAsDialog),
                 Cmd::ExportStart => self.on(Msg::ExportStart),
                 Cmd::ExportConfirm => self.on(Msg::ExportConfirm),
-                Cmd::ExportClose => self.export = None,
+                Cmd::ExportClose => self.close_export(),
                 Cmd::Preset(id) => self.on(Msg::Preset(id)),
                 Cmd::SavePresets => self.on(Msg::SavePresets),
                 Cmd::OutlinePick(index) => self.on(Msg::OutlinePick(index)),
@@ -1478,6 +1564,19 @@ impl App {
                     let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                     code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
                     self.follow_caret();
+                }
+                Cmd::ExtendSelection(keys) => {
+                    code_editor::code_editor_with(EDITOR_KEY, |core| {
+                        code_editor::with_font_system(|fonts| {
+                            let mut clipboard = NullClipboard;
+                            let shift = EditorModifiers { shift: true, ..EditorModifiers::none() };
+                            core.handle_input(fonts, EditorInput::ModifiersChanged(shift), &mut clipboard);
+                            for key in keys {
+                                core.handle_input(fonts, EditorInput::KeyPressed { key, text: None, modifiers: shift }, &mut clipboard);
+                            }
+                            core.handle_input(fonts, EditorInput::ModifiersChanged(EditorModifiers::none()), &mut clipboard);
+                        });
+                    });
                 }
                 Cmd::NavToggle => self.on(Msg::NavToggle),
                 Cmd::NavTab(files) => self.on(Msg::NavTab(files)),
@@ -1545,6 +1644,24 @@ impl Component for App {
                 self.shared.lock().map(|mut s| s.pointer = Some((page, x, y))).ok();
             }
             Msg::PageClick(page) => self.page_click(page, "mouse"),
+            Msg::DividerStart => self.divider_dragging = true,
+            Msg::DividerMove(x) => {
+                let geometry = self.geometry();
+                if self.divider_dragging && !geometry.narrow && !self.workspace_layout {
+                    let room = geometry.window_w - geometry.nav_w;
+                    self.editor_fraction = Some((x - geometry.nav_w + DIVIDER_W / 2.0) / room);
+                    if self.fit_width {
+                        let (page_width, _) = self.page_geometry(1);
+                        self.zoom = ((self.geometry().preview_w - PAGE_CHROME) / page_width).clamp(0.1, 4.0);
+                    }
+                }
+            }
+            Msg::DividerStop => {
+                if self.divider_dragging {
+                    self.divider_dragging = false;
+                    self.record("ui.divider", json!({ "editorWidth": self.geometry().editor_w }));
+                }
+            }
             Msg::Scrolled(metrics) => {
                 // 只读实测滚动位置；程序化滚动由滚轮闭环维护。
                 self.viewport_w = metrics.viewport_w;
@@ -1575,7 +1692,18 @@ impl Component for App {
             Msg::SaveAsDialog => self.save_as(),
             Msg::ExportStart => self.export_start(),
             Msg::ExportConfirm => self.export_confirm(),
-            Msg::ExportClose => self.export = None,
+            Msg::ExportClose => self.close_export(),
+            Msg::ExportTab => {
+                if self.export.is_some() {
+                    self.focus_export(self.export_ready() && !self.export_save_focused);
+                }
+            }
+            Msg::ExportFocused(save) => {
+                if self.export.is_some() {
+                    self.export_save_focused = save;
+                    self.record("export.focus", json!({ "control": if save { "save" } else { "cancel" } }));
+                }
+            }
             Msg::Notice(index) => self.choose(index),
             Msg::Preset(id) => self.switch_preset(&id),
             Msg::SavePresets => self.save_presets(),
@@ -1631,6 +1759,10 @@ impl Component for App {
         Some(40)
     }
 
+    fn take_focus_request(&mut self) -> Option<FocusRequest> {
+        self.export_focus_request.take()
+    }
+
     fn tick_msg(&self) -> Option<Self::Msg> {
         Some(Msg::Tick)
     }
@@ -1639,6 +1771,7 @@ impl Component for App {
         [
             ("Ctrl+O", "open"), ("Ctrl+N", "new"), ("Ctrl+S", "save"), ("Ctrl+E", "export"), ("Ctrl+B", "toPage"), ("Ctrl+G", "toSource"),
             ("Ctrl+J", "nextAnchor"), ("Ctrl+K", "prevAnchor"), ("Ctrl+D", "diagnostics"), ("Ctrl+L", "layout"), ("Ctrl+F", "find"),
+            ("Tab", "exportTab"), ("Shift+Tab", "exportTab"),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -1658,6 +1791,7 @@ impl Component for App {
             "Ctrl+D" => Msg::DiagToggle,
             "Ctrl+L" => Msg::LayoutToggle,
             "Ctrl+F" => Msg::FindToggle,
+            "Tab" | "Shift+Tab" if self.export.is_some() => Msg::ExportTab,
             _ => return None,
         })
     }
@@ -1705,6 +1839,9 @@ impl Default for App {
             outline: None,
             pdf: None,
             export: None,
+            export_save_focused: false,
+            export_focus_request: None,
+            export_focus_epoch: Arc::new(AtomicU64::new(0)),
             notice: None,
             zoom: 1.0,
             fit_width: false,
@@ -1719,9 +1856,8 @@ impl Default for App {
             selected: None,
             caret_block: None,
             caret_heading: None,
-            range_query: None,
-            range_doc_revision: None,
-            range_display_revision: None,
+            range_revision: None,
+            editor_selection: None,
             page_index: 1,
             viewport_h: 0.0,
             workspace_layout: false,
@@ -1729,6 +1865,8 @@ impl Default for App {
             nav_tab_files: false,
             was_narrow: false,
             narrow_preview: false,
+            editor_fraction: None,
+            divider_dragging: false,
             editor_follow: None,
             editor_step: None,
             editor_offset: None,

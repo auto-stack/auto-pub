@@ -69,83 +69,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ace-a2x-core"
-version = "0.1.0"
-dependencies = [
- "ace-core",
- "ace-foreign-contract",
-]
-
-[[package]]
-name = "ace-a2x-rust"
-version = "0.1.0"
-dependencies = [
- "ace-a2x-core",
- "ace-core",
- "ace-foreign-contract",
-]
-
-[[package]]
-name = "ace-artifacts"
-version = "0.1.0"
-dependencies = [
- "ace-core",
- "auto-cache",
- "auto-tool-execution",
- "blake3",
- "rusqlite",
- "serde",
- "serde_json",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "ace-av"
-version = "0.1.0"
-dependencies = [
- "ace-artifacts",
- "ace-av-core",
- "ace-core",
- "ace-foreign-contract",
- "ace-lowering",
- "ace-semantics-contract",
- "ace-source-cte",
- "ace-source-query",
- "ace-syntax-core",
- "ace-syntax-grammar",
- "ace-syntax-runtime",
- "auto-bindgen",
- "auto-tool-execution",
- "base64 0.22.1",
- "blake3",
- "rusqlite",
- "serde",
- "serde_json",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "ace-av-core"
-version = "0.1.0"
-dependencies = [
- "ace-foreign-contract",
- "serde_json",
-]
-
-[[package]]
-name = "ace-core"
-version = "0.1.0"
-dependencies = [
- "ace-foreign-contract",
- "ace-syntax-grammar",
- "ace-syntax-runtime",
- "anyhow",
- "serde",
- "serde_json",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "ace-foreign-contract"
 version = "0.1.0"
 dependencies = [
@@ -156,97 +79,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ace-lowering"
-version = "0.1.0"
-dependencies = [
- "ace-av-core",
- "ace-core",
-]
-
-[[package]]
-name = "ace-semantics"
-version = "0.1.0"
-dependencies = [
- "ace-core",
- "ace-semantics-contract",
-]
-
-[[package]]
 name = "ace-semantics-contract"
 version = "0.1.0"
 dependencies = [
  "blake3",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "ace-source-cte"
-version = "0.1.0"
-dependencies = [
- "ace-artifacts",
- "ace-av-core",
- "ace-core",
- "ace-lowering",
- "ace-semantics-contract",
- "ace-source-query",
- "blake3",
-]
-
-[[package]]
-name = "ace-source-query"
-version = "0.1.0"
-dependencies = [
- "ace-artifacts",
- "ace-core",
- "ace-foreign-contract",
- "ace-semantics",
- "ace-semantics-contract",
- "ace-syntax-artifacts",
- "ace-syntax-runtime",
- "blake3",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "ace-syntax-artifacts"
-version = "0.1.0"
-dependencies = [
- "ace-artifacts",
- "ace-syntax-grammar",
- "ace-syntax-runtime",
- "blake3",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ace-syntax-core"
-version = "0.1.0"
-dependencies = [
- "ace-artifacts",
- "ace-core",
- "ace-syntax-grammar",
- "ace-syntax-runtime",
-]
-
-[[package]]
-name = "ace-syntax-grammar"
-version = "0.1.0"
-dependencies = [
- "ace-syntax-runtime",
- "auto-atom",
- "auto-val",
- "blake3",
-]
-
-[[package]]
-name = "ace-syntax-runtime"
-version = "0.1.0"
-dependencies = [
- "blake3",
 ]
 
 [[package]]
@@ -748,6 +586,7 @@ version = "0.1.0"
 dependencies = [
  "auto-atom",
  "auto-val",
+ "regex",
  "ring",
  "rustls",
  "rustls-pki-types",
@@ -785,6 +624,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -820,13 +660,17 @@ dependencies = [
 name = "auto-generation-core"
 version = "0.1.0"
 dependencies = [
+ "auto-bindgen",
  "auto-lang-core",
  "auto-project-model",
  "auto-val",
+ "lazy_static",
+ "miette",
  "regex",
  "semver 1.0.28",
  "serde_json",
  "sha2",
+ "syn 2.0.119",
  "toml",
 ]
 
@@ -996,6 +840,7 @@ name = "auto-text-core"
 version = "0.1.0"
 dependencies = [
  "imara-diff",
+ "regex",
 ]
 
 [[package]]
@@ -1052,7 +897,6 @@ dependencies = [
  "auto-ui-compiler",
  "auto-ui-dialect",
  "auto-val",
- "auto-web",
  "axum",
  "base64 0.22.1",
  "blake3",
@@ -1102,40 +946,6 @@ dependencies = [
  "regex",
  "serde",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "auto-web"
-version = "0.1.0"
-dependencies = [
- "a2r-std",
- "ace-a2x-core",
- "ace-a2x-rust",
- "ace-av",
- "ace-av-core",
- "ace-core",
- "ace-lowering",
- "auto-generation-core",
- "auto-lang-core",
- "auto-media-core",
- "auto-val",
- "auto-web-contract",
- "axum",
- "base64 0.22.1",
- "futures",
- "hyper",
- "hyper-util",
- "lazy_static",
- "mime_guess",
- "regex",
- "semver 1.0.28",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "sha2",
- "socket2 0.5.10",
- "tokio",
- "toml",
 ]
 
 [[package]]
@@ -1722,16 +1532,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clipboard_x11"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd63e33452ffdafd39924c4f05a5dd1e94db646c779c6bd59148a3d95fff5ad4"
-dependencies = [
- "thiserror 2.0.21",
- "x11rb",
-]
-
-[[package]]
 name = "codespan-reporting"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2091,15 +1891,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ctor"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83cf0d42651b16c6dfe68685716d18480d18a9c39c62d76e8cf3eb6ed5d8bcbf"
-dependencies = [
- "dtor",
-]
-
-[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2266,12 +2057,6 @@ name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
-
-[[package]]
-name = "dtor"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
 name = "ecow"
@@ -6498,7 +6283,6 @@ version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
 dependencies = [
- "as-raw-xcb-connection",
  "bytemuck",
  "fastrand",
  "js-sys",
@@ -6512,7 +6296,6 @@ dependencies = [
  "raw-window-handle",
  "redox_syscall 0.5.18",
  "rustix 1.1.6",
- "tiny-xlib",
  "tracing",
  "wasm-bindgen",
  "wayland-backend",
@@ -6520,7 +6303,6 @@ dependencies = [
  "wayland-sys",
  "web-sys",
  "windows-sys 0.61.2",
- "x11rb",
 ]
 
 [[package]]
@@ -6939,19 +6721,6 @@ dependencies = [
  "arrayref",
  "bytemuck",
  "strict-num",
-]
-
-[[package]]
-name = "tiny-xlib"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a90a0ca3ee6a69f2ad28fd11621a4c3f03b371f366be500b64df260c4ffbafb4"
-dependencies = [
- "as-raw-xcb-connection",
- "ctor",
- "libloading",
- "pkg-config",
- "tracing",
 ]
 
 [[package]]
@@ -8014,7 +7783,6 @@ dependencies = [
  "clipboard-win",
  "clipboard_macos",
  "clipboard_wayland",
- "clipboard_x11",
  "raw-window-handle",
  "thiserror 2.0.21",
 ]
