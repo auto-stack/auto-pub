@@ -21,3 +21,7 @@
 
 - 构建使用包含 AutoUI PLAN-168 的同级源码。该依赖已合入 AutoUI 本地 `master`，受审实现为 `b193c0af`。当前 AutoUI 远端 `master` 尚未包含这一提交。
 - 当前样稿的验证依赖支持旧模板路径的 AutoMan `dc6edc48`。G-01 的程序化滚动、G-02 的中文输入法撤销、G-03 的长稿性能均已有上游计划。真实 Linux 桌面启动仍待验证。 [上游跟踪](../plans/evidence/upstream-gaps.md)
+
+## 归档清理
+
+归档提交 `9c9277d` 核对了 96 条仓库相对链接。临时 005 工作树、同组 AutoUI 验证工作树和本轮取证暂存目录已通过路径检查并清理。AutoPub 出版维护暂留已准备的旧执行端 `D:/autostack/.wt/pub-005-legacy`，供模板兼容性回归，在 ACE 路径用相同样稿通过会话和 PDF 回放后释放。
