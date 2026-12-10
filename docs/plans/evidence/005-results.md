@@ -307,3 +307,18 @@ Windows 和 WSL 回归复用现有 P-01～P-05 样例和判定。DPI 与交互�
 | 150% | 144 | 2422 × 1556／1312 × 1406 | 14/14，43.381 s。[事件](005/review-2026-12-10/v01-dpi150.jsonl) · [三栏](005/review-2026-12-10/v01-dpi150-01-wide.png) · [键盘回跳](005/review-2026-12-10/v01-dpi150-06-keyboard-source.png) · [窄窗预览](005/review-2026-12-10/v01-dpi150-11-narrow-preview.png) |
 
 上述墙钟时间从启动进程到退出。二进制沿用同一预构建产物，无本轮构建；发现及清理未单独计时。
+
+### 交付前的 Rust release 回归
+
+同一实现及依赖，机器占用等待 21.794 s。以 `cargo test --release --offline -j 2 --no-run --message-format=json` 的构建结果发现并执行六个测试目标。独立构建准备耗时 561.237 s，所有目标退出码为 0。发现、清理和端到端总用时未单独计时。
+
+| 测试目标 | 通过 / 忽略 | 二进制执行实际墙钟时间 |
+| --- | ---: | ---: |
+| `auto_pub` 库 | 21 / 0 | 0.070 s |
+| `workspace` | 5 / 0 | 0.913 s |
+| `auto-pub-winit-ping` | 0 / 0 | 0.051 s |
+| `editor_ime` | 2 / 1 | 0.285 s |
+| `auto-pub` | 1 / 0 | 0.085 s |
+| `auto-pub-probe` | 0 / 0 | 0.086 s |
+
+合计 29 项通过、1 项忽略。`editor_ime` 中忽略的是既有的 `ime_commit_should_be_undoable`，由 AutoUI PLAN-166 跟踪。
