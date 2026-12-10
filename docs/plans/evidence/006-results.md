@@ -110,15 +110,17 @@ P-01～P-05 沿用既有样例和判定。本轮机器上有其他代理的 Auto
 | G2 | 项目门的模块闭包没有 `env` | `ace.project/bind/source.module-missing: unknown module env` | `use env: get`，4 处 `get` | AutoLang 项目门 |
 | G3 | 跨模块导入的函数必须 `pub` | `ace.project/bind/source.module-private: private function` | 205 个顶层函数全部无 `pub`，26 条导入 | AutoLang 导入语义，或模板 |
 | G4 | 软关键字 `tag` 不能作局部变量名 | `source.syntax: expected '{', found 'if'`，且错误位置报在别处的一个 `else if` 上（`ir.at` 字节 13047）。实际起因是 `let tag = …`；改名后 `ir.at` 通过语法 | `let tag` 2 处、`tag =` 赋值约 12 处 | AutoLang 语法 |
-| G5 | 字符串不能按下标取字符 | `ace.project/bind/source.index-base: indexing requires a List` | `a[i]` 57 处，多为 `lines[i].to(str)` | 待确认：模板写法还是语言 |
-| G6 | 成员判断 `x in xs` 不是表达式 | `source.syntax: expected '{', found 'in'` | 约 7 处 | AutoLang 语法 |
-| G7 | 所有权规则：把形参的字段 `push` 进列表 | `ace.project/bind/source.move-required: an owned element value must be a whole-local .move or a fresh construction` | `push` 共 223 处，受影响数量未知 | AutoLang 所有权模型 |
-| G8 | 所有权规则：把列表元素整体传给函数 | `ace.project/verify/verify.view-escape: a whole owned element is not a value; project a field or use remove` | 未知 | AutoLang 所有权模型 |
-| G9 | `lecture.at` 另有一处 | `source.unsupported: locals must be initialized at declaration in this source profile`（字节 2112，`opts.font_family` 附近），未定位到具体写法 | 至少 1 处 | 待确认 |
+| G5 | 记录有误，已撤回 | 探针里的 `s[1]` 是我自造的样例。模板的 57 处下标全部作用于列表（`f`、`rules`、`lines`、`digits []int` 等），没有一处作用于字符串 | 0 处 | 非模板缺口 |
+| G6 | 记录有误，已撤回 | 模板里 `in` 只出现在 `for … in` 和字符串字面量中，没有成员判断。旧引擎 `dc6edc48` 对 `2 in xs` 同样报 `Expected infix operator`，成员判断本来就不在 Auto 语言里 | 0 处 | 非缺口 |
+| G7 | 所有权规则：把形参的字段 `push` 进列表（我自造的样例，模板中尚未走到） | `ace.project/bind/source.move-required: an owned element value must be a whole-local .move or a fresh construction` | 未知 | 待逐例评判 |
+| G8 | 所有权规则：把列表元素整体传给函数（我自造的样例，模板中尚未走到） | `ace.project/verify/verify.view-escape: a whole owned element is not a value; project a field or use remove` | 未知 | 待逐例评判 |
+| G9 | 记录类型的列表用 `[]` 初始化被拒 | `source.unsupported: locals must be initialized at declaration`，位置是 `lecture.at` 的 `var content []PubBlock = []`。`var xs []str = []` 通过，旧引擎对 `var content []R = []` 通过 | 至少 1 处 | AutoLang 绑定 |
+### 盘点的边界与更正（2026-12-10 第二次核对）
 
-### 盘点的边界
-
-解析和检查在第一处错误停下，所以这不是完整清单。G3、G4 处理完以后 `lecture.at` 才暴露 G9；`render.at`、`style.at` 与各版式模块在 G7、G8 下的受影响点没有逐个走到。G7、G8 是语义层面的规则，旧 AutoVM 没有对应约束，数量可能远大于其他各项。
+- G3、G4、G9 以外的条目多数来自我自造的最小样例，不是模板里走到的错误。解析在第一处错误处停下，G7、G8 在模板中的真实受影响点还没有走到。
+- G4 的语法事实：`tag` 在 ACE 文法里仍是保留字，`tag-item`（tag／union 声明）与 `enum` 并存于 `auto`、`auto-packages` 等面（`grammars/auto-source.at` 的 `tag-item` 规则）。旧引擎接受 `let tag = "t"`。模板有 2 处 `let tag`（`ir.at:502`、`style.at:1165`）和约 12 处后续引用。
+- 旧引擎的字符串下标：`s[1]` 打印为 98，`c == "b"` 为 false，`s[0] + s[4]` 打印 `97101`。语义接近「码点的字符串拼接」，与模板使用的 `.char_at()`／`.sub()` 不同。ACE 的 `resolve.rs` 下标只接受列表与对象。
+- 跨模块导入：旧引擎按 `module_path` 解析，我的样例得到 `Module not found: m`，未取得旧引擎对无 `pub` 函数跨模块导入的对照。模板在旧执行端下运行正常，说明旧引擎不要求 `pub`。
 
 ### 对两条路的影响
 
