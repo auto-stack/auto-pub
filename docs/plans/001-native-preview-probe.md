@@ -46,4 +46,6 @@ affects: [auto-pub]
 
 如果实际原生路径无法达到定位、输入或文件选择要求，给 AutoUI/AGE 提交可复现缺口及复验条件，004 的对应原生联验保持待解。ACE 模板迁移、RQ 和新版 A2R 打包可按路线另行推进；探针可用 AutoDown 已验的旧版 AutoVM 模板执行端。
 
+已交付探针使用 AutoUI Rust/Iced 窗口和旧版出版执行端。当前探针的 DPI、页图和定位证据供后续适配对照。AGE 探针与工作区独立验收。 [PLAN-006 ACE 出版](006-ace-publishing-runtime.md) · [PLAN-007 AGE 工作区](007-age-native-workspace.md)
+
 2026-12-10，r2 将 N-03 的输入验收更新为编辑器事件契约。微软拼音移出支持范围。N-01、N-02、N-04 以及 N-03 的原生对话框沿用已通过的探针取证，N-03 的输入用例见 [PLAN-166 消费验收](evidence/ime-undo-166.md)。G-01 的程序化滚动继续由 AutoUI PLAN-167 跟踪，探针及应用沿用已验的 Windows 滚动路径。
