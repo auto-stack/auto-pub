@@ -68,7 +68,28 @@ AutoDown 原型 README 在 2026-11-22 已记录同一缺口（脚本车道无 re
 
 P-01～P-05 沿用既有样例和判定。本轮机器上有其他代理的 AutoLang 构建，未启动 Cargo。
 
-## 3. 待上游后继续
+## 3. 上游探针：多模块脚本的项目门入口（2026-12-10）
 
-- T-02 的模板执行、T-03 的 V-02／V-03 ACE 对照、T-04 的默认切换与 V-04 均待 §1 的修复条件。
-- AutoMan HEAD `43dacde` 的 `auto` 二进制尚未构建；上游交付后以其版本和散列重新取证。
+用户授权在 AutoMan／AutoLang 补多模块入口。探针提交在各自工作树的本地分支 `codex/pub-006-project-script-lane`，未推送、未合并、未走两仓的计划与复审流程：
+
+| 仓库 | 提交 | 改动 |
+| --- | --- | --- |
+| AutoMan（`.wt/pub-006/auto-man`，基线 `43dacde`） | `e5e5f4d` | `crates/auto/src/ace_candidate.rs`：入口含顶格 `use <ident>: …` 时改走项目门（`run_ace_project`，包面语法）；`auto-man-runtime/src/rust_engine.rs`：`discover_script_modules` 跳过文件名不是标识符的 `.at` |
+| AutoLang（`.wt/pub-006/auto-lang`，基线 `f81dae3668`） | `e76d368792` | `auto-lang-ace-host/src/lib.rs` 导出普通源码面的能力键 |
+
+构建 `cargo build --offline -j 2 -p auto --bin auto --no-default-features --features core,ace-candidate`。Core 形态（仅 `core`）不含 ACE 执行腿，入口文件直接报 `ace.run/vm-retired`；首次完整构建 3 m 46.952 s（机器上有其他代理的构建）。
+
+| 同一 `paper.ad` 与 `templates/`，经 `v01-ace.mjs` | 结果 |
+| --- | --- |
+| 项目门，不带源码面能力键 | `ace.project/text/source.syntax: app::academic: expected fn, found ':'`——冻结包面不接受冒号导入 |
+| 项目门，带源码面能力键 `AUTO_ACE_SOURCE_ADMISSION=1` | 导入可解析，推进到 `app::ir`：`expected '{', found 'if'`（`ir.at` 字节 13047，`} else if`） |
+
+### 结论：缺口大于「多模块入口」
+
+入口接线本身可行，但模板是按旧 AutoVM 方言写的，ACE 的 Auto 源码面并不接受这种方言：语法里 `if-stmt` 只有 `else {` 块，没有 `else if` 链。这只是第一处；后面的 `var x []str = []`、`lines.len()`、`.to(str)`、记录声明等是否被接受尚未逐项验证。即使语法全部通过，项目门的入口执行仍不带控制台与平台宿主，`print` 和 `env.get` 还需在 AutoLang 的项目请求里补。
+
+继续有两条路，都超出已授权的「补多模块入口」：在 AutoLang 逐项恢复旧方言并补宿主面，或在 AutoDown 把 4728 行模板改写为 ACE 方言并保持出版 IR 不变。待用户裁定。
+
+## 4. 待上游后继续
+
+- T-02 的模板执行、T-03 的 V-02／V-03 ACE 对照、T-04 的默认切换与 V-04 均待 §3 的裁定与交付。
