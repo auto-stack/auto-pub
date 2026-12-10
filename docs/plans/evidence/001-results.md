@@ -24,7 +24,7 @@ cargo test --release --test editor_ime
 cargo test --release --lib
 ```
 
-`--out` 用绝对路径：原生对话框里要键入完整路径，相对路径会相对对话框的当前目录解析。脚本线程只向自身窗口投递消息（`PostMessage`），不移动用户光标、不抢前台；截图用 `PrintWindow`（`tools/shot.ps1`）。证据目录：[`evidence/001/`](evidence/001/)（两档 DPI 各含 `events.jsonl`、页内命中截图、键盘回跳截图）。
+`--out` 用绝对路径：原生对话框里要键入完整路径，相对路径会相对对话框的当前目录解析。脚本线程只向自身窗口投递消息（`PostMessage`），不移动用户光标、不抢前台；截图用 `PrintWindow`（`tools/shot.ps1`）。各档 DPI 留存 `events.jsonl`、页内命中截图和键盘回跳截图。 [001 证据目录](001/)
 
 ## 2. 实际版本
 
@@ -67,4 +67,4 @@ cargo test --release --lib
 
 - **可用路径**：Rust 组件 + iced 后端的原生窗口可以承载真实页图、缩放、鼠标/键盘块级定位、原生对话框与关闭回收。004 的页面视口沿用 `View::image`（data URL）+ `View::MouseArea`（`logical_extent` = 页面 pt 尺寸）方案。
 - **临时绕行**：004 的「大纲 → 页面」定位在 G-01 修复前使用滚轮消息闭环（`wininput::post_wheel` + `on_scroll` 读回），已在探针中验证可逼近目标（误差 ≤0.5 px）。G-01 修复后替换为 `scroll_to`。
-- **已确认的阻断**：真实输入法人工验证（2026-12-05）复现 G-02——提交后撤销无效（125%/150% DPI 已实测通过）；G-02 修复前，中文输入后的撤销不满足 AP-01。
+- **输入事件验收**：2026-12-05 在微软拼音下复现 G-02。2026-12-10 的 PLAN-166 编辑器和消费者回归已验证修复，微软拼音移出支持范围。N-03 的文件对话框仍沿用本矩阵的原生证据。 [消费验收](ime-undo-166.md)
