@@ -14,7 +14,7 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 
 AutoPub 是 Rust 原生窗口（auto-ui-runtime 的 iced 后端），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
 
-编辑器依赖已包含 AutoUI PLAN-168、PLAN-166 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。当前出版会话仍使用已验的 AutoVM 路径。AutoMan 已退役旧执行端的版本会报告 `ace.engine/legacy-retired`，此时把 `PLAN082_AUTO` 指向从 AutoMan `dc6edc48` 等支持该项目模板的版本构建的可执行文件。ACE 路径对当前样稿仍有模板语法诊断。
+编辑器依赖已包含 AutoUI PLAN-168、PLAN-166 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。默认出版会话现已切换为 ACE（AutoMan `e7f219c` 及之后含多模块脚本入口的 release 构建，`../auto-man/target/release/auto.exe` 优先于 `target/debug`；也可用 `PLAN082_AUTO` 指定）；需要对照旧 AutoVM 路径时，可在打开会话时传入 `engine: 'legacy'` 或设置 `AUTOPUB_AUTO_ENGINE=legacy` 并把 `PLAN082_AUTO` 指向旧版构建（如 AutoMan `dc6edc48`）。`paper.ad` 4 页样稿已通过全流程回归；更大篇幅的长文档目前仍受上游 ACE 50M 指令步数与环境变量 32K 缓冲区上限限制。
 
 `../auto-down` 必须先装依赖并构建引擎：出版层的 `host/doc-parse.mjs` 引用未入库的 `packages/engine/dist/parser.js`，缺少时会话打不开文档。
 
@@ -28,14 +28,15 @@ pnpm --filter @autodown/engine build
 # 1) 排版环境（一次性，在仓库根目录执行）：typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0
 python -m venv .tools/venv
 .tools/venv/Scripts/python.exe -m pip install --only-binary=:all: -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt
-# 2) 模板执行端（AutoVM）：../auto-man/target/debug/auto.exe；不在该位置时设置 PLAN082_AUTO
+# 2) 模板执行端（ACE）：优先 ../auto-man/target/release/auto.exe，其次 target/debug；不在该位置时设置 PLAN082_AUTO
+#    （旧 AutoVM 对照可设 AUTOPUB_AUTO_ENGINE=legacy 并把 PLAN082_AUTO 指向旧构建）
 # 3) 构建与启动（取证一律用 release，debug 帧耗时过高）
 cargo build --release
 target/release/auto-pub.exe [路径\稿件.ad]
 # 4) 测试
 cargo test --release                          # 文档状态、锚点、会话模型、工作区 E-01～E-05、编辑器输入法契约
-node --test tests/session.test.mjs            # 出版会话契约 P-01～P-05
-node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性能观测
+node --test tests/session.test.mjs            # 出版会话契约 P-01～P-05、T-01、E-01～E-02
+node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性能观测（当前 30 页在 ACE 上游上限处报错）
 ```
 
 换 Python 或样稿位置时用环境变量：`AUTOPUB_PYTHON`、`AUTOPUB_AUTODOWN`、`AUTOPUB_SESSION_HOST_FILE`。缺依赖时应用的诊断面板会给出旁车错误，`node tests/drive.mjs` 可直接向旁车发请求排查。
@@ -59,7 +60,7 @@ node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性�
 
 与 Windows 不同的准备步骤：
 
-- Python 依赖装进某个 Python 环境（如 `pip install --user -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt`），`auto` 是 `../auto-man/target/debug/auto`；不在默认位置时设置 `AUTOPUB_PYTHON`、`PLAN085_AUTO`。
+- Python 依赖装进某个 Python 环境（如 `pip install --user -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt`），`auto` 优先取 `../auto-man/target/release/auto`（其次 `target/debug`）；不在默认位置时设置 `AUTOPUB_PYTHON`、`PLAN082_AUTO`。
 - `node` 要在 `PATH` 上，或设置 `AUTOPUB_NODE`；跑测试时 `PLAN085_PYTHON`、`PLAN082_AUTO`、`AUTOPUB_AUTODOWN` 同样生效。
 - 模板使用 Noto Serif SC / Noto Sans SC。缺字体时仍能排版，但状态是 `warning`（`unknown font family`），版式与 Windows 不同。
 - WSL 里 cargo 会继承 Windows 侧 git 配置的 `http.proxy`；代理在 WSL 里不可达时先执行 `export CARGO_HTTP_PROXY=""`。

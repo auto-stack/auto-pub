@@ -1,9 +1,10 @@
 // PLAN-003 T-05 性能观测：node tests/perf.mjs <out.json>
 // 4 页与约 30 页样稿的首个可见页、热改、原样重复提交（复用排版）与关闭回收。
 import { writeFile } from 'node:fs/promises';
-import { editAndSettle, longSample, sample, settled, start } from './harness.mjs';
+import path from 'node:path';
+import { AUTODOWN, editAndSettle, longSample, sample, settled, start } from './harness.mjs';
 
-const PAPER = 'D:/autostack/auto-down/autodown/prototypes/publishing/samples/paper.ad';
+const PAPER = path.join(AUTODOWN, 'samples/paper.ad');
 const out = { date: new Date().toISOString(), platform: process.platform, runs: {} };
 
 async function hotEdits(d, text, filename, count, limit) {
@@ -24,6 +25,7 @@ async function hotEdits(d, text, filename, count, limit) {
 
 for (const [name, file, text, filename] of [['paper-4page', PAPER, await sample('paper.ad'), 'paper.ad']]) {
   const d = start();
+  out.toolinfo = (await d.call('toolinfo')).result;
   let t0 = Date.now();
   const open = await d.call('open', { sourcePath: file });
   const s = await settled(d, open.result.revision);
@@ -48,12 +50,17 @@ const long = await longSample();
   const open = await d.call('open', { sourcePath: long.file });
   const s = await settled(d, open.result.revision, 300_000);
   const firstPage = Date.now() - t0;
-  await d.call('page', { revision: 1, number: 1 });
-  const firstPng = Date.now() - t0;
-  let tPage = Date.now();
-  await d.call('page', { revision: 1, number: Math.min(15, s.display.pages.length) });
-  const midPage = Date.now() - tPage;
-  const hot = await hotEdits(d, long.text, 'long-paper.ad', 2, 300_000);
+  let firstPng = null;
+  let midPage = null;
+  let hot = null;
+  if (s.display) {
+    await d.call('page', { revision: 1, number: 1 });
+    firstPng = Date.now() - t0;
+    const tPage = Date.now();
+    await d.call('page', { revision: 1, number: Math.min(15, s.display.pages.length) });
+    midPage = Date.now() - tPage;
+    hot = await hotEdits(d, long.text, 'long-paper.ad', 2, 300_000);
+  }
   const closed = await d.call('close');
   out.runs['long-30page'] = { chars: long.text.length, pages: s.display?.pages.length, status: s.status, diagnostics: s.diagnostics, timingsFirst: s.display?.timings, firstVisiblePageMs: firstPage, firstPngMs: firstPng, midPageMs: midPage, hotEditMs: hot, origins: s.display?.origins.length, released: closed.result.released };
   await d.close();

@@ -3,7 +3,7 @@
 // 运行：node --test tests/session.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AUTODOWN, ROOT, editAndSettle, env, geometry, sample, settled, sha256, start } from './harness.mjs';
@@ -297,71 +297,120 @@ test('T-01 依赖自检：toolinfo 报告实际工具版本', async (t) => {
 });
 
 // ---- PLAN-006 执行端与会话身份 ------------------------------------------------
-// 旧执行端对照取 AUTOPUB_LEGACY_AUTO，当前 ACE 构建取 AUTOPUB_ACE_AUTO；
-// 未设置时分别是同级 auto-man 的 debug 产物。
-const LEGACY_AUTO = process.env.AUTOPUB_LEGACY_AUTO ?? env().PLAN082_AUTO;
+// 当前默认执行端为 ACE；二进制取 AUTOPUB_ACE_AUTO，未设置时取测试夹具解析的 release/debug auto。
 const ACE_AUTO = process.env.AUTOPUB_ACE_AUTO ?? env().PLAN082_AUTO;
 const { createHash } = await import('node:crypto');
 const fileSha256 = async (file) => createHash('sha256').update(await readFile(file)).digest('hex');
 const hostWith = (auto) => drive(new URL('../tools/session-host.mjs', import.meta.url), { ...env(), PLAN082_AUTO: auto });
 
-test('E-01 执行端与会话身份：默认旧执行端，state／edit／toolinfo 报告同一身份，会话内不能切换执行端', async (t) => {
-  const d = hostWith(LEGACY_AUTO);
+test('E-01 执行端与会话身份：默认 ACE，state／edit／toolinfo 报告同一身份，会话内不能切换执行端', async (t) => {
+  const d = hostWith(ACE_AUTO);
   t.after(() => d.close());
+  const expectedSha = await fileSha256(ACE_AUTO);
   const info = await d.call('toolinfo');
   assert.equal(info.ok, true, JSON.stringify(info.error));
   assert.equal(info.result.engine, null, '未开会话时没有执行端');
   assert.match(info.result.auto, /^auto 0\.1\.0/);
-  assert.equal(info.result.autoIdentity.sha256, await fileSha256(LEGACY_AUTO), 'toolinfo 报告实际二进制的散列');
+  assert.equal(info.result.autoIdentity.sha256, expectedSha, 'toolinfo 报告实际二进制的散列');
 
   const open = await d.call('open', { sourcePath: PAPER, params: { columns: '2' } });
   assert.equal(open.ok, true, JSON.stringify(open.error));
-  assert.equal(open.result.engine, 'legacy');
+  assert.equal(open.result.engine, 'ace');
+  assert.equal(open.result.autoIdentity.sha256, expectedSha);
   const state = await settled(d, open.result.revision);
   assertCurrent(state, 1);
-  assert.equal(state.engine, 'legacy');
-  assert.equal(state.display.manifest.autoEngine, 'legacy', '旁车的执行端与 AutoDown 清单同源');
+  assert.equal(state.engine, 'ace');
+  assert.equal(state.autoIdentity.sha256, expectedSha);
+  assert.equal(state.display.manifest.autoEngine, 'ace', '旁车的执行端与 AutoDown 清单同源');
   assert.match(state.display.manifest.autoVersion, /^auto 0\.1\.0/);
 
-  const text = (await readFile(PAPER, 'utf8'));
-  const switched = await d.call('edit', { source: text, filename: FILENAME, engine: 'ace' });
+  const text = await readFile(PAPER, 'utf8');
+  const switched = await d.call('edit', { source: text, filename: FILENAME, engine: 'legacy' });
   assert.equal(switched.ok, false);
   assert.equal(switched.error.code, 'E_HOST_ENGINE');
-  assert.equal(switched.error.details.engine, 'legacy');
-  const same = await d.call('edit', { source: text, filename: FILENAME, engine: 'legacy' });
-  assert.equal(same.result.engine, 'legacy');
+  assert.equal(switched.error.details.engine, 'ace');
+  const same = await d.call('edit', { source: text, filename: FILENAME, engine: 'ace' });
+  assert.equal(same.ok, true, JSON.stringify(same.error));
+  assert.equal(same.result.engine, 'ace');
   const after = await d.call('toolinfo');
-  assert.equal(after.result.engine, 'legacy');
+  assert.equal(after.result.engine, 'ace');
   const bad = await d.call('open', { sourcePath: PAPER, engine: 'turbo' });
   assert.equal(bad.ok, false);
   assert.equal(bad.error.code, 'E_HOST_ENGINE');
 });
 
-test('E-02 ACE 候选：当前失败给出具名诊断、没有可导出的 PDF；旧执行端另开会话后不带入失败会话的产物', async (t) => {
+test('E-02 ACE 故障隔离与负控：缺失工具时当前版失败并阻断导出，已有成功页保留原身份，重开不串会话', async (t) => {
+  // 1) 新会话缺少 ACE 工具：诊断可识别当前失败，无 display 且不可导出。
+  const missing = hostWith(path.join(os.tmpdir(), 'autopub-missing-auto-bin.exe'));
+  t.after(() => missing.close());
+  const openMissing = await missing.call('open', { sourcePath: PAPER, params: { columns: '2' }, engine: 'ace' });
+  assert.equal(openMissing.ok, true, JSON.stringify(openMissing.error));
+  assert.equal(openMissing.result.engine, 'ace');
+  const failedMissing = await settled(missing, openMissing.result.revision, 30_000);
+  assert.equal(failedMissing.status, 'error', JSON.stringify(failedMissing.diagnostics));
+  assert.equal(failedMissing.engine, 'ace');
+  assert.equal(failedMissing.display, null, '缺失 ACE 工具时没有成功版，不得显示任何页');
+  assert.ok(failedMissing.diagnostics.some((item) => ['E_AUTO_PREPARE', 'E_AUTO_RUN'].includes(item.code)),
+    `诊断须能识别工具缺失：${JSON.stringify(failedMissing.diagnostics)}`);
+  assert.equal((await missing.call('pdf', { revision: openMissing.result.revision })).ok, false, '失败版不能导出');
+  assert.equal((await missing.call('close')).result.released, true);
+
+  // 2) 成功版之后工具缺失：旧页保留原身份且可查看，失败版与旧版均不可导出。
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'autopub-ace-bin-'));
+  t.after(() => rm(tmpDir, { recursive: true, force: true }));
+  const tmpAuto = path.join(tmpDir, path.basename(ACE_AUTO));
+  await copyFile(ACE_AUTO, tmpAuto);
+  const isolated = hostWith(tmpAuto);
+  t.after(() => isolated.close());
+  const openGood = await isolated.call('open', { sourcePath: PAPER, params: { columns: '2' } });
+  assert.equal(openGood.ok, true, JSON.stringify(openGood.error));
+  const good = await settled(isolated, openGood.result.revision);
+  assertCurrent(good, 1);
+  assert.equal(good.display.manifest.autoEngine, 'ace');
+  const goodHash = good.display.pdfHash;
+
+  await unlink(tmpAuto);
+  const source = await readFile(PAPER, 'utf8');
+  const rev2 = await editAndSettle(isolated, { source: `${source}\n\n补一段验证缺失工具。\n`, filename: FILENAME });
+  assert.equal(rev2.revision, 2);
+  assert.equal(rev2.state.status, 'error', JSON.stringify(rev2.state.diagnostics));
+  assert.ok(rev2.state.diagnostics.some((item) => item.code === 'E_AUTO_RUN'), JSON.stringify(rev2.state.diagnostics));
+  assert.equal(rev2.state.display.revision, 1, '失败后仍保留上次成功页');
+  assert.equal(rev2.state.display.pdfHash, goodHash);
+  assert.equal(rev2.state.display.manifest.autoEngine, 'ace');
+  const keptPage = await isolated.call('page', { revision: 1, number: 1 });
+  assert.equal(keptPage.ok, true, JSON.stringify(keptPage.error));
+  assert.equal(keptPage.result.revision, 1);
+  assert.equal((await isolated.call('pdf', { revision: 2 })).ok, false);
+  assert.equal((await isolated.call('pdf', { revision: 1 })).ok, false);
+  assert.equal((await isolated.call('close')).result.released, true);
+
+  // 3) 关闭重开与切换执行端：旧会话产物不进入新会话。
   const ace = hostWith(ACE_AUTO);
   t.after(() => ace.close());
-  const open = await ace.call('open', { sourcePath: PAPER, params: { columns: '2' }, engine: 'ace' });
-  assert.equal(open.ok, true, JSON.stringify(open.error));
-  assert.equal(open.result.engine, 'ace');
-  const failed = await settled(ace, open.result.revision, 30_000);
-  assert.equal(failed.status, 'error', JSON.stringify(failed.diagnostics));
-  assert.equal(failed.engine, 'ace');
-  assert.equal(failed.display, null, 'ACE 会话没有成功版，不得显示任何页');
-  assert.ok(failed.diagnostics.some((item) => item.code === 'E_AUTO_RUN' && /ace\./.test(item.message)),
-    `诊断须能识别当前 ACE 执行失败：${JSON.stringify(failed.diagnostics)}`);
-  const pdf = await ace.call('pdf', { revision: open.result.revision });
-  assert.equal(pdf.ok, false, '失败版不能导出');
-  const closed = await ace.call('close');
-  assert.equal(closed.result.released, true);
+  const open1 = await ace.call('open', { sourcePath: PAPER, params: { columns: '2' } });
+  assert.equal(open1.ok, true, JSON.stringify(open1.error));
+  const ok1 = await settled(ace, open1.result.revision);
+  assertCurrent(ok1, 1);
+  assert.equal((await ace.call('close')).result.released, true);
 
-  const legacy = hostWith(LEGACY_AUTO);
-  t.after(() => legacy.close());
-  const reopened = await legacy.call('open', { sourcePath: PAPER, params: { columns: '2' }, engine: 'legacy' });
-  assert.equal(reopened.ok, true, JSON.stringify(reopened.error));
-  const good = await settled(legacy, reopened.result.revision);
-  assertCurrent(good, 1);
-  assert.notEqual(reopened.result.root, open.result.root, '新会话使用新的资源根');
-  assert.equal(good.engine, 'legacy');
-  assert.equal(good.display.manifest.autoEngine, 'legacy');
-  assert.equal(good.diagnostics.length, 0, JSON.stringify(good.diagnostics));
+  const openLegacy = await ace.call('open', { sourcePath: PAPER, params: { columns: '2' }, engine: 'legacy' });
+  assert.equal(openLegacy.ok, true, JSON.stringify(openLegacy.error));
+  assert.notEqual(openLegacy.result.root, open1.result.root, '新会话使用新的资源根');
+  const legacyFail = await settled(ace, openLegacy.result.revision, 30_000);
+  assert.equal(legacyFail.status, 'error', JSON.stringify(legacyFail.diagnostics));
+  assert.equal(legacyFail.engine, 'legacy');
+  assert.equal(legacyFail.display, null, '旧 ACE 会话的页不得进入新会话');
+  assert.ok(legacyFail.diagnostics.some((item) => item.code === 'E_AUTO_RUN'), JSON.stringify(legacyFail.diagnostics));
+  assert.equal((await ace.call('pdf', { revision: 1 })).ok, false);
+  assert.equal((await ace.call('close')).result.released, true);
+
+  const reopenAce = await ace.call('open', { sourcePath: PAPER, params: { columns: '2' }, engine: 'ace' });
+  assert.equal(reopenAce.ok, true, JSON.stringify(reopenAce.error));
+  assert.notEqual(reopenAce.result.root, openLegacy.result.root);
+  const ok2 = await settled(ace, reopenAce.result.revision);
+  assertCurrent(ok2, 1);
+  assert.equal(ok2.engine, 'ace');
+  assert.equal(ok2.display.manifest.autoEngine, 'ace');
+  assert.equal(ok2.diagnostics.length, 0, JSON.stringify(ok2.diagnostics));
 });

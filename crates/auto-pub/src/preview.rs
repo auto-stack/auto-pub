@@ -164,6 +164,9 @@ pub struct PreviewModel {
     pub revision_texts: HashMap<u64, String>,
     pub debounce: Duration,
     pub poll_interval: Duration,
+    /// 当前会话使用的执行端标识与 `auto` 二进制身份。
+    pub engine: Option<String>,
+    pub auto_identity: serde_json::Value,
     /// 旁车侧是否有打开的会话（打开应答成功后为真，关闭后为假）。
     session_open: bool,
 }
@@ -194,6 +197,8 @@ impl Default for PreviewModel {
             wanted_pages: vec![1],
             debounce: Duration::from_millis(260),
             poll_interval: Duration::from_millis(200),
+            engine: None,
+            auto_identity: serde_json::Value::Null,
             session_open: false,
         }
     }
@@ -246,6 +251,8 @@ impl PreviewModel {
         self.diagnostics = vec![];
         self.display = None;
         self.outline = vec![];
+        self.engine = None;
+        self.auto_identity = serde_json::Value::Null;
         self.source_path = Some(source_path.clone());
         self.filename = filename.unwrap_or_else(|| source_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "untitled.ad".into()));
         self.template = template.to_string();
@@ -330,6 +337,10 @@ impl PreviewModel {
             match (kind, reply.result) {
                 (Pending::Open, Ok(result)) => {
                     self.session_open = true;
+                    self.engine = result["engine"].as_str().map(str::to_string);
+                    if !result["autoIdentity"].is_null() {
+                        self.auto_identity = result["autoIdentity"].clone();
+                    }
                     self.apply_outline(&result["outline"]);
                     self.revision = u64::try_from(result["revision"].as_i64().unwrap_or(0)).unwrap_or(0);
                     self.status = Status::Pending;
@@ -407,6 +418,12 @@ impl PreviewModel {
         self.revision = u64::try_from(state["revision"].as_i64().unwrap_or(0)).unwrap_or(0);
         self.status = serde_json::from_value(state["status"].clone()).unwrap_or(Status::Idle);
         self.diagnostics = serde_json::from_value(state["diagnostics"].clone()).unwrap_or_default();
+        if let Some(engine) = state["engine"].as_str() {
+            self.engine = Some(engine.to_string());
+        }
+        if !state["autoIdentity"].is_null() {
+            self.auto_identity = state["autoIdentity"].clone();
+        }
         if !state["display"].is_null() {
             if let Ok(display) = serde_json::from_value::<DisplayRaw>(state["display"].clone()) {
                 let changed = self.display.as_ref().map_or(true, |d| d.revision != display.revision);
@@ -498,6 +515,8 @@ impl PreviewModel {
         self.pages.clear();
         self.requested.clear();
         self.display = None;
+        self.engine = None;
+        self.auto_identity = serde_json::Value::Null;
         self.status = Status::Idle;
     }
 

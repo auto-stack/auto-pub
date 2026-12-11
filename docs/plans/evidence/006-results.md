@@ -130,3 +130,71 @@ P-01～P-05 沿用既有样例和判定。本轮机器上有其他代理的 Auto
 ## 4. 待上游后继续
 
 - T-02 的模板执行、T-03 的 V-02／V-03 ACE 对照、T-04 的默认切换与 V-04 均待 §3 的裁定与交付。
+
+## 5. T-02 模板执行复验（2026-12-11，V-01）
+
+AutoLang / AutoMan 交付多模块项目入口（AutoLang `0ff708c53f` 合入 `0aa10bbe96`；AutoMan `e7f219c`），AutoDown 在分支 `codex/pub-006-ace-publishing-templates` 交付 ACE 模板改写（`f3bbc3d`）和宿主显式墙钟预算（`5133132`，默认 `AUTODOWN_ACE_WALL_MS=30000`）。
+
+- 工具与检出：AutoDown 工作树 `.wt/pub-006/auto-down`（`5133132`，复制同级已构建的 `packages/engine/dist` 供 `doc-parse.mjs` 消费，`git status --short` 干净）；release 版 `auto.exe`（`D:/autostack/plan-artifacts/plan-006/autopub/man-target-release/release/auto.exe`，版本 `auto 0.1.0+v0.6-pre-1277-legacy-retire-15-ge7f219c`，SHA-256 `e91add421e0a0f23efe43bbe218f370ab1530af5837b3dfdb56e9f44b6b9992a`）。
+- V-01 复跑（`v01-ace.mjs`，输出在 `D:/autostack/plan-artifacts/plan-006/autopub/v01-pass/`）：修订 1 `status: success`，`diagnostics: []`，生成 4 页（A4 `595.28 × 841.89 pt`）、47 个来源映射，`display.manifest.autoEngine = "ace"`、`autoVersion = "auto 0.1.0+v0.6-pre-1277-legacy-retire-15-ge7f219c"`、`timings.auto.ms = 2159.58 ms`（超过引擎默认 2 s 预算，实证 `5133132` 显式传预算的必要性）、总计 `4088.18 ms`（脚本外测 `4146 ms`）。
+
+## 6. T-03 V-02 对照与 V-03 契约回归（2026-12-11）
+
+### V-02 ACE 与旧引擎双栏／单栏对照（`v02-compare.mjs`）
+
+在相同输入 `samples/paper.ad`（`paper: a4`、`sourceOrigins: true`）下，对照 ACE（`auto-down` `5133132` + release `auto.exe` `e7f219c`）与旧引擎（`auto-down` `6cdc263` + `dc6edc48`）：
+
+| 版式 | 原始 JSON 信封 | `publication` 结构 | Typst 源码 | 页数与栏行 `[左, 右]` | 提取文本／6 个标题／图片／字体 | 来源映射（47 项） | 同会话导出散列一致 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `columns: '2'` | 字节一致（`c000f63c...`） | 完全一致 | 字节一致（`0844f5e7...`） | 4 / 4；`[[20,0],[37,14],[19,0],[4,0]]` 完全一致 | 页面文本字节一致；6 个标题全在；`fusion.svg` `e774e24d...` 一致；`NewCMMath-Book` / `Noto Serif SC` 一致 | 47 项，`originDiffsCount: 0` | 均一致（ACE `a06c93ee...`，Legacy `29837b05...`，Typst 时间戳导致跨会话不同） |
+| `columns: '1'` | 字节一致（`9a29c487...`） | 完全一致 | 字节一致（`53a68862...`） | 4 / 4；`[[19,0],[26,0],[16,0],[10,0]]` 完全一致 | 页面文本字节一致；6 个标题全在；`fusion.svg` `e774e24d...` 一致；`NewCMMath-Book` / `Noto Serif SC` 一致 | 47 项，`originDiffsCount: 0` | 均一致（ACE `347c0af3...`，Legacy `546ab590...`） |
+
+`auto` 阶段耗时（直接调用 / 会话内）：双栏 ACE `2068.87 ms` / `2116.86 ms` 对 Legacy `2391.86 ms` / `2056.83 ms`；单栏 ACE `1955.02 ms` / `2643.50 ms` 对 Legacy `2241.95 ms` / `2494.37 ms`。报告保存于 `D:/autostack/plan-artifacts/plan-006/autopub/v02-compare.json`。
+
+### 旁车接入与 V-03 回归（`tests/session.test.mjs`）
+
+- `tools/session-host.mjs`：默认执行端由 `legacy` 切到 `ace`（保留 `open.engine` 或 `AUTOPUB_AUTO_ENGINE=legacy` 供对照）；`autoIdentity()` 拆分 `--version` 与二进制读取，支持通过 `where`/`which` 解析 `PATH` 上的 `auto` 并返回解析后路径与 SHA-256；`open` 与 `state` 均暴露 `autoIdentity`，`close` 清理之。
+- `tests/harness.mjs`：`PLAN082_AUTO` 未显式设置时优先解析 `../auto-man/target/release/auto(.exe)`，其次回退 `target/debug`。
+- `tests/session.test.mjs`：`E-01` 验证默认 `ace` 及 `toolinfo` / `open` / `state` 的 `autoIdentity.sha256` 一致性与会内切引擎拒收；`E-02` 在无旧引擎的纯 ACE 环境下覆盖新会话缺失 ACE 工具负控、成功版后删除 `auto.exe` 保留旧页并阻断导出、以及重开切换执行端（`ace` → `legacy` 报 `E_AUTO_RUN` 不带入旧页 → `ace`）隔离。
+- 纯 ACE 环境实跑（未设 `AUTOPUB_AUTO_ENGINE`、`AUTOPUB_LEGACY_AUTO`、`AUTOPUB_ACE_AUTO`）：`node --test --test-concurrency=1 tests/session.test.mjs` **8 / 8 通过**（`48.79 s`：P-01 `6.55 s`、P-02 `12.20 s`、P-03 `4.69 s`、P-04 `5.94 s`、P-05 `6.26 s`、T-01 `0.54 s`、E-01 `3.16 s`、E-02 `9.24 s`）。
+
+## 7. T-04 默认切换、原生工作区 V-04 与短稿性能（2026-12-11）
+
+### 原生侧改动
+
+- `crates/auto-pub/src/resources.rs`：`PLAN082_AUTO` 未显式设置时优先查找 `../auto-man/target/release/auto(.exe)`，再回退 `target/debug`。
+- `crates/auto-pub/src/preview.rs` 与 `app.rs`：`PreviewModel` 记录 `engine` 与 `auto_identity`，并在 `session.opened`、`layout.settled`、`Shared.state` 中记录实际执行端与 `autoSha256`。
+- `crates/auto-pub/src/wininput.rs`：修复 `post_ctrl_key` 固定睡 700 ms 的竞态——改由 `subclass_proc` 处理完左 `Ctrl`（`0xA2`）的 `WM_KEYUP` 后再清除 `CTRL_ARMED`（`post_ctrl_key` 轮询等待，最长 5 s）。此前在 ACE 验收首跑中，`ap03.keyboard` 的 `Ctrl+B` 在高负载下晚于 700 ms 被分发，导致向 `## 时间基准 Time Base ^sec-time` 键入字符 `'b'` 而破坏 `#sec-time` 并连带后续用例失败。
+
+### 测试与 V-04 原生验收
+
+- `cargo test --release --offline -j 2`：**31 / 31 通过**（`lib` 21、`main` 1、`editor_ime` 4、`workspace` 5，无新增警告）。
+- `cargo build --release --offline -j 2 --bin auto-pub` 编译通过。
+- 纯 ACE 环境原生取证（工作目录为 `.wt/pub-006/auto-pub`，输出至 `D:/autostack/plan-artifacts/plan-006/autopub/v04-ace/`）：
+  - `events.jsonl`（350 条事件）：6 次 `session.opened` 全部为 `engine: "ace"`、SHA-256 `e91add421e0a0f23efe43bbe218f370ab1530af5837b3dfdb56e9f44b6b9992a`；16 次 `layout.settled` 全部报告 `engine: "ace"`、`autoSha256` 同源，其中有效排版为 `autoEngine: "ace"`、`autoVersion: "auto 0.1.0+v0.6-pre-1277-legacy-retire-15-ge7f219c"`。
+  - `ap01.outline`、`ap01.typing`、`ap01.save_as`、`ap01.conflict`、`ap01.removed`、`ap02.columns`（双栏 `57988e7f...`、单栏 `8866adca...`）、`ap02.presets`、`ap03.keyboard`、`ap03.mouse`、`ap03.crosspage`、`ap03.oldpage`、`editor.find`、`ap04.locate`、`ap04`、`ap05.export`（`194458 B`，SHA-256 `dfa684fc72075a46d2e44be92c66d90baf16d0074e0fb8dbc17b8b84848ac7fd`）、`ap05.cancel_overwrite`、`ap05.confirm_overwrite`（后散列 `39b5218e0ba6e70a31ba7600f87924e999b4bd649a5e8c15bd3eb34565a29169`）、`ap05.raced` 全部 `pass: true`，`script.done` 正常退出。
+  - 截图说明：`03-saved-elsewhere.png`（`747,548 B`）与 `04-conflict.png`（`761,152 B`）截取自完整 `2264×1464` 窗口；其余 10 张生成但因取证脚本期间窗口客户区为 `70×70` 仅 `249 B`。
+- `tests/perf.mjs`（`paper-4page`，结果见 `D:/autostack/plan-artifacts/plan-006/autopub/perf-ace.json`）：
+
+| 样稿 | 页数 | 首个可见页 / 首张页图 | 热改三次 | 原样重复提交 | `timingsFirst.auto` / `layout` |
+| --- | --- | --- | --- | --- | --- |
+| `paper.ad` | 4 | `2215 ms` / `2248 ms` | `1968`、`1978`、`1978 ms` | `189 ms`（`layout.hit: true`） | `1717.33 ms` / `243.04 ms` |
+
+### 交给 PLAN-007 的固定依赖基线
+
+| 仓库 | 分支 / 提交 | 说明 |
+| --- | --- | --- |
+| AutoPub | `codex/pub-006-ace-publishing` | 默认 ACE 旁车、Rust 身份追踪与 `paper.ad` V-04 证据 |
+| AutoDown | `codex/pub-006-ace-publishing-templates`（`5133132`） | ACE 模板改写与 `AUTODOWN_ACE_WALL_MS` 默认 30 s（待合入 `master`） |
+| AutoMan | `e7f219c`（合入 `master`） | release `auto.exe`（`e91add42...`），含多模块脚本入口与诊断输出 |
+| AutoLang | `0ff708c53f` / `0aa10bbe96`（合入 `master`） | ACE 项目脚本门与 C1/C2 诊断／记录修复 |
+| AutoUI | `d50a3ac3` | Iced 阶段 1 基线 |
+
+## 8. 实测暴露的两项多页／长文档上游 ACE 上限（2026-12-11）
+
+`tests/perf.mjs` 补齐 `s.display` 空值保护后，`paper-4page` 正常通过，但多份正文扩展样稿与 30 页长稿（`longSample`）暴露出两项独立的上游 ACE 限制（尚未在 `auto-lang` / `auto-down` 修复，也未对 30 页测得正常墙钟性能）：
+
+1. **50M 指令步数上限（`ace.sys/resource-InstrSteps`）**：`auto-lang/crates/auto-lang-ace-host/src/project_script.rs:330` 硬编码 `limits.max_steps = limits.max_steps.max(50_000_000)` 且无环境变量覆盖。实测 `longSample(2)`（`5,175` 字符、`PLAN083_WIRE` 长度 `8,387`）在 `2,055 ms` 报 `ace.sys/resource-InstrSteps: execution exceeded 50000000 instruction steps`；`copies = 3 / 6 / 8`（`7,301`～`17,931` 字符）均在约 `2.64–2.68 s` 触发同一错误。
+2. **环境变量读取 32,768 UTF-16 缓冲区上限（`E_DOC_WIRE_LINE`）**：`auto-lang/stdlib/ace/sys/sysplat_win.at:769-774` 的 `pf_env_get_opt` 固定分配 `buf_alloc(65540)` 并调用 `env_get_w16(..., 32768)`；超限时 `av-core/src/platform_io.rs:6096` 返回 `Err(234)`（`ERROR_MORE_DATA`），`pf_env_get_opt` 转成 `None`，`env.get` 返回空串。`long-30page`（`longSample(25)`，`54,073` 字符、`PLAN083_WIRE` `90,091` 字符 / `154,783` 字节）因此未触及步数与墙钟上限，在 `1,725 ms` 即报 `E_DOC_WIRE_LINE: document wire is empty`。
+
+上述两项上限与 `auto-down` 分支合入 `master` 一并待用户确认及后续处理。

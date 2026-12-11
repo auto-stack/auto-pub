@@ -104,6 +104,9 @@ mod imp {
         if ctrl || shift {
             unsafe { let _ = SetKeyboardState(&saved); }
         }
+        if msg == 0x0101 && wparam.0 == 0xA2 {
+            CTRL_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         result
     }
 
@@ -116,9 +119,16 @@ mod imp {
     pub fn post_ctrl_key(raw: isize, vk: u16) {
         CTRL_ARMED.store(true, std::sync::atomic::Ordering::SeqCst);
         post_key(raw, vk, true);
-        // 界面线程可能在数帧之后才处理这组消息，置位窗口留足余量。
-        std::thread::sleep(std::time::Duration::from_millis(700));
-        CTRL_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+        // 等待窗口过程处理完配对的左 Ctrl 抬起消息后再放行。
+        let started = std::time::Instant::now();
+        while CTRL_ARMED.load(std::sync::atomic::Ordering::SeqCst) {
+            if started.elapsed() >= std::time::Duration::from_secs(5) {
+                CTRL_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(120));
     }
 
     pub fn post_shift_keys(raw: isize, keys: &[u16]) {

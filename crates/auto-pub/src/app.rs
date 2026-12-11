@@ -1272,7 +1272,8 @@ impl App {
             }
             PreviewEvent::Closed { released } => self.record("session.closed", json!({ "released": released, "sidecarPid": self.preview.client.as_ref().map(|c| c.pid) })),
             PreviewEvent::Opened => {
-                self.record("session.opened", json!({ "sourcePath": self.preview.source_path, "sidecarPid": self.preview.client.as_ref().map(|c| c.pid) }));
+                self.record("session.opened", json!({ "sourcePath": self.preview.source_path, "sidecarPid": self.preview.client.as_ref().map(|c| c.pid),
+                    "engine": self.preview.engine, "autoIdentity": self.preview.auto_identity }));
                 self.request_outline();
             }
             PreviewEvent::Outline { doc_revision, result } => {
@@ -1422,7 +1423,11 @@ impl App {
                 json!({ "revision": self.preview.revision, "status": format!("{:?}", self.preview.status), "displayRevision": self.preview.display.as_ref().map(|d| d.revision),
                     "pages": self.preview.display.as_ref().map(|d| d.pages.len()), "pdfHash": self.preview.display.as_ref().map(|d| d.pdf_hash.clone()),
                     "diagnostics": self.preview.diagnostics.iter().map(|d| d.code.clone()).collect::<Vec<_>>(),
-                    "timingsMs": self.preview.display.as_ref().map(|d| d.timings["total"]["ms"].clone()) }),
+                    "timingsMs": self.preview.display.as_ref().map(|d| d.timings["total"]["ms"].clone()),
+                    "engine": self.preview.engine,
+                    "autoEngine": self.preview.display.as_ref().and_then(|d| d.manifest.get("autoEngine").cloned()),
+                    "autoVersion": self.preview.display.as_ref().and_then(|d| d.manifest.get("autoVersion").cloned()),
+                    "autoSha256": self.preview.auto_identity.get("sha256").cloned().unwrap_or(Value::Null) }),
             );
             self.request_outline();
         }
@@ -1505,6 +1510,7 @@ impl App {
                 "headings": o.headings.iter().map(|h| json!({ "id": h.id, "level": h.level, "text": h.text, "line": h.line })).collect::<Vec<_>>() })),
             "origins": self.preview.origins().iter().map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page, "x": o.x, "y": o.y })).collect::<Vec<_>>(),
             "displayIsCurrent": self.preview.display_is_current(), "sourcePath": self.preview.source_path, "zoom": self.zoom, "recoveryRoot": self.recovery.root(),
+            "engine": self.preview.engine, "autoIdentity": self.preview.auto_identity,
             "caretHeading": caret_heading_json,
             "layout": layout_json,
             "diag": diag_json,

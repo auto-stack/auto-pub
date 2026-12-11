@@ -53,11 +53,12 @@ export class SessionHost {
     this.ready = null;
     this.openArgs = null;
     this.engine = null;
+    this.autoIdentityInfo = null;
   }
 
-  /** 执行端由 open 参数指定，其次取 AUTOPUB_AUTO_ENGINE；默认仍是已验的旧执行端。 */
+  /** 执行端由 open 参数指定，其次取 AUTOPUB_AUTO_ENGINE；默认使用当前 ACE，显式传 legacy 保留对照。 */
   resolveEngine(value) {
-    const engine = value ?? process.env.AUTOPUB_AUTO_ENGINE ?? 'legacy';
+    const engine = value ?? process.env.AUTOPUB_AUTO_ENGINE ?? 'ace';
     if (!ENGINES.includes(engine)) throw fail('E_HOST_ENGINE', `engine 须为 ${ENGINES.join(' 或 ')}`);
     return engine;
   }
@@ -65,10 +66,30 @@ export class SessionHost {
   /** `auto` 可执行文件的 SHA-256。版本串可能带 `-dirty`，散列才区分实际二进制；读不到时为 null。 */
   async autoIdentity() {
     const bin = process.env.PLAN082_AUTO ?? 'auto';
+    const run = promisify(execFile);
+    let version;
     try {
-      const { stdout } = await promisify(execFile)(bin, ['--version']);
-      return { bin, version: stdout.trim(), sha256: digest(await readFile(bin)) };
-    } catch { return { bin, version: null, sha256: null }; }
+      version = (await run(bin, ['--version'])).stdout.trim();
+    } catch {
+      return { bin, version: null, sha256: null };
+    }
+    let resolved = bin;
+    let sha256 = null;
+    try {
+      sha256 = digest(await readFile(resolved));
+    } catch {
+      try {
+        const locator = process.platform === 'win32' ? 'where' : 'which';
+        const hit = (await run(locator, [bin])).stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+        if (hit) {
+          resolved = hit;
+          sha256 = digest(await readFile(resolved));
+        }
+      } catch {
+        sha256 = null;
+      }
+    }
+    return { bin: resolved, version, sha256 };
   }
 
   modules() {
@@ -86,9 +107,9 @@ export class SessionHost {
       const [typst, pdfium, pillow] = JSON.parse((await run(python, ['-c', probe])).stdout.trim());
       Object.assign(info, { typst, pdfium, pillow });
     } catch (error) { info.pythonError = String(error.message).split('\n')[0]; }
-    try { info.auto = (await run(process.env.PLAN082_AUTO ?? 'auto', ['--version'])).stdout.trim(); }
-    catch (error) { info.auto = 'unavailable'; }
-    info.autoIdentity = await this.autoIdentity();
+    const autoIdentity = await this.autoIdentity();
+    info.auto = autoIdentity.version ?? 'unavailable';
+    info.autoIdentity = autoIdentity;
     info.engine = this.engine;
     return info;
   }
@@ -109,10 +130,11 @@ export class SessionHost {
     this.snapshots = new Map();
     this.openArgs = { sourcePath, filename, template: args.template ?? 'academic', params: validateParams(args.params, args.template ?? 'academic') };
     this.engine = engine;
+    this.autoIdentityInfo = await this.autoIdentity();
     try {
       const outline = await this.outline({ source, filename });
       const revision = this.edit({ source, filename, template: this.openArgs.template, params: this.openArgs.params });
-      return { root: this.session.root, sourcePath, filename, template: this.openArgs.template, params: this.openArgs.params, engine, outline, ...revision };
+      return { root: this.session.root, sourcePath, filename, template: this.openArgs.template, params: this.openArgs.params, engine, autoIdentity: this.autoIdentityInfo, outline, ...revision };
     } catch (error) {
       await this.close();
       throw error;
@@ -140,7 +162,7 @@ export class SessionHost {
     const state = this.session.state();
     // 页文本体量大且原生端不消费；来源映射保留。engine 是会话实际使用的执行端，
     // 与 display.manifest.autoEngine 同源；失败版的 display 是同一会话的上次成功版。
-    return { ...state, engine: this.session.autoEngine, display: state.display && { ...state.display,
+    return { ...state, engine: this.session.autoEngine, autoIdentity: this.autoIdentityInfo, display: state.display && { ...state.display,
       pages: state.display.pages.map(({ number, width, height }) => ({ number, width, height })) } };
   }
 
@@ -206,6 +228,7 @@ export class SessionHost {
     this.session = null;
     if (!session) return { closed: true, already: true, engine: this.engine };
     this.engine = null;
+    this.autoIdentityInfo = null;
     await session.close();
     let released = true;
     try { await access(session.root); released = false; } catch { /* 已删除 */ }

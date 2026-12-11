@@ -1,5 +1,6 @@
 // PLAN-003 契约回放的公共夹具：旁车环境、等待某修订排版完成、PDF 几何核对。
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,10 @@ import { drive } from './drive.mjs';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const AUTODOWN = path.resolve(process.env.AUTOPUB_AUTODOWN ?? path.join(ROOT, '../auto-down/autodown/prototypes/publishing'));
 const PYTHON = process.env.PLAN085_PYTHON ?? process.env.AUTOPUB_PYTHON ?? path.join(ROOT, '.tools/venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-const AUTO = process.env.PLAN082_AUTO ?? path.resolve(ROOT, '../auto-man/target/debug', process.platform === 'win32' ? 'auto.exe' : 'auto');
+const AUTO_BIN = process.platform === 'win32' ? 'auto.exe' : 'auto';
+const AUTO_RELEASE = path.resolve(ROOT, '../auto-man/target/release', AUTO_BIN);
+const AUTO_DEBUG = path.resolve(ROOT, '../auto-man/target/debug', AUTO_BIN);
+const AUTO = process.env.PLAN082_AUTO ?? (existsSync(AUTO_RELEASE) ? AUTO_RELEASE : AUTO_DEBUG);
 
 export function env() {
   return { ...process.env, PLAN085_PYTHON: PYTHON, PLAN082_AUTO: AUTO, AUTOPUB_AUTODOWN: AUTODOWN };

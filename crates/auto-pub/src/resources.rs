@@ -86,8 +86,14 @@ pub fn sidecar_env() -> Vec<(String, String)> {
     ];
     if std::env::var_os("PLAN082_AUTO").is_none() {
         if let Some(root) = repo_root() {
-            let auto = root.parent().map(|p| p.join("auto-man/target/debug").join(if cfg!(windows) { "auto.exe" } else { "auto" }));
-            if let Some(auto) = auto.filter(|p| p.exists()) {
+            let exe = if cfg!(windows) { "auto.exe" } else { "auto" };
+            let auto = root.parent().and_then(|p| {
+                ["auto-man/target/release", "auto-man/target/debug"]
+                    .into_iter()
+                    .map(|rel| p.join(rel).join(exe))
+                    .find(|candidate| candidate.exists())
+            });
+            if let Some(auto) = auto {
                 env.push(("PLAN082_AUTO".to_string(), auto.to_string_lossy().into_owned()));
             }
         }
