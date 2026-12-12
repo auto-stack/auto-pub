@@ -1,0 +1,5 @@
+use wire_helper: show
+
+pub fn main(wire str) {
+    show(wire)
+}

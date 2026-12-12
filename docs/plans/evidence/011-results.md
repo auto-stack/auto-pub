@@ -75,3 +75,33 @@ foreach ($size in 32767,32768,90091) {
 首试的模块名带连字符，三个进程均在模块名校验失败，0.1334727、0.0529515、0.0545072 秒。改用下划线后，三次退出码均为 0，实测 32,767 → 32,767（1.9842761 秒）、32,768 → 0（0.8313171 秒）、90,091 → 0（0.6463801 秒）。进程成功退出不能证明数据已读全。修复验收要求三个值都与输入一致，或者由上游更换输入契约并在真实模板入口验证同一摘要。
 
 AutoLang 90a8ed8874 的 av-core/src/platform_io.rs 在返回值超过可用容量时映射为错误 234，sysplat_win.at 的 pf_env_get_opt 传 32,768 并在失败时返回 None，env.at 的 get 对 None 返回空串。独立子进程能够完整接收长稿。中稿在这个阈值以内，增加输入容量不会解决 G-05。只放宽执行步数也不会恢复已经读空的长稿。本次没有修改 AutoLang 或 AutoDown 的传输及执行策略。
+
+### 多模块脚本标准输入对照
+
+当前 AutoMan 的 ace_candidate.rs 按入口签名读取标准输入，AutoLang 的 project_script.rs 支持 request.input。AutoDown 的 parse_doc_with_sources 也接收 str。使用与 V-01 相同的 006 留存二进制，在独立双模块入口 [echo_wire.at](../../../tests/fixtures/ace_stdin/echo_wire.at) 和 [wire_helper.at](../../../tests/fixtures/ace_stdin/wire_helper.at) 验证 stdin。由宿主把同一份 longSample(25) 的 wire 作为 UTF-8 管道输入，独立进程原样打印，核对原始字节与打印换行。首次在暂存目录 0.2058727 秒，固定样本准备 0.0189139 秒，复跑 0.2503572 秒。都是 154,783 字节正文加一个 LF。两次正文散列均与上表长稿相同。
+
+复现时，在 AutoPub 根目录指定 PLAN082_AUTO 与 AUTOPUB_AUTODOWN，使用 `node --input-type=module` 手工运行下面的单次诊断。需要预先准备的解析器及 AutoMan。没有向正式出版模板注入替代实现。
+
+```js
+import {execFileSync} from 'node:child_process';
+import {longSample,AUTODOWN} from './tests/harness.mjs';
+import {rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createHash} from 'node:crypto';
+const host=name=>import(pathToFileURL(join(AUTODOWN,"host",name)));
+const {parseSourceText}=await host("doc-parse.mjs");
+const {publicationInputs}=await host("evaluate-publication.mjs");
+const tmp=await longSample(25);
+try {
+  const doc=await parseSourceText(tmp.file,tmp.text,{locate:true});
+  const input=Buffer.from(publicationInputs(doc,{template:'academic'}).wire,'utf8');
+  const cwd=join(process.cwd(),'tests/fixtures/ace_stdin');
+  const output=execFileSync(process.env.PLAN082_AUTO,[join(cwd,'echo_wire.at')],{input,cwd,windowsHide:true,env:{...process.env,AUTO_ACE_CANDIDATE:'1',AUTO_ACE_SCRIPT_SYS:'1',AUTO_ACE_WALL_MS:'30000'}});
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  console.log(input.length,output.length,digest(input),digest(output.subarray(0,input.length)),output.subarray(input.length,input.length+4).toString('hex'));
+  if(!output.subarray(0,input.length).equals(input)||!['','0a','0d0a'].includes(output.subarray(input.length).toString('hex'))) process.exitCode=1;
+} finally {await rm(tmp.dir,{recursive:true,force:true})}
+```
+
+上游可先评估单参数标准输入入口，检查旧执行端、伴随模板、取消及超时兼容性。若采用该路线，正文不再依赖 Windows 环境变量上限，仍需单独验证请求和样式字段的长度。这个对照未调用出版模板，不证明长稿排版、性能或预算达标。正式合同仍由上游确认。
