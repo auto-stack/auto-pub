@@ -2,7 +2,8 @@
 //! 接到同一个 AutoUI 原生窗口。`--auto --out <dir>` 时由脚本线程驱动同一窗口
 //! 并把证据写入 `<dir>/events.jsonl`。
 
-use auto_pub::anchors::{hit_anchor, origin_for_offset, page_top, Origin, SourceOrigin};
+use auto_pub::anchors::{hit_anchor, origin_for_offset, Origin, SourceOrigin};
+use auto_pub::preview::PageWindow;
 use auto_pub::doc::{line_of_offset, offset_of_line, write_atomic, Conflict, DiskStamp, DocumentState, SaveResult};
 use auto_pub::evidence::Evidence;
 use auto_pub::outline::Outline;
@@ -695,8 +696,11 @@ impl App {
     }
 
     fn reveal(&mut self, page: u32, y_pt: f32) {
-        let (_, h) = self.page_geometry(page);
-        let target = page_top(page, h, self.zoom, PAGE_GAP) + (y_pt * self.zoom - 160.0).max(0.0);
+        let top: f32 = self.preview.display.iter().flat_map(|d| &d.pages)
+            .take_while(|p| p.number != page).map(|p| p.height * self.zoom + PAGE_GAP).sum();
+        let end = self.preview.display.as_ref().map(|d| d.pages.iter()
+            .map(|p| p.height * self.zoom + PAGE_GAP).sum::<f32>() + PAGE_GAP).unwrap_or(0.);
+        let target = (top + (y_pt * self.zoom - 160.0).max(0.0)).min((end-self.viewport_h).max(0.));
         self.scroll_target = Some(target);
         self.scroll_step = None;
         self.scroll_failures = 0;
@@ -917,7 +921,7 @@ impl App {
             return None;
         }
         let threshold = self.scroll_y + self.viewport_h * 0.35;
-        let mut top = 0.0;
+        let mut top = PAGE_GAP;
         let mut current = None;
         for page in &display.pages {
             if top <= threshold {
@@ -1499,7 +1503,9 @@ impl App {
                 return;
             }
             let _ = wininput::post_mouse_move(hwnd, ((geometry.preview_x + geometry.preview_w / 2.0) * scale) as i32, (420.0 * scale) as i32);
-            let units = (diff / self.scroll_px_per_unit).clamp(-1200.0, 1200.0);
+            // One Windows wheel message carries a signed 16-bit delta. Calibrate
+            // from ScrollMetrics and keep large jumps inside the signed range.
+            let units = (diff / self.scroll_px_per_unit).clamp(-30000.0, 30000.0);
             wininput::post_wheel(hwnd, -(units.round() as i32));
             self.scroll_step = Some(ScrollStep { units, origin: self.scroll_y, since: Instant::now(), last: Instant::now(), last_y: self.scroll_y, settling: false });
         }
@@ -1564,17 +1570,21 @@ impl App {
             );
             self.request_outline();
         }
-        let total = self.preview.display.as_ref().map_or(0, |d| d.pages.len() as u32);
-        self.preview.wanted_pages = (1..=total).collect();
-        self.preview.request_visible_pages();
-        let mut tags = Vec::new();
-        let mut ready = total > 0;
-        for page in self.preview.display.iter().flat_map(|d| d.pages.iter()) {
-            match self.preview.page(page.number) {
-                Some(image) => tags.push((page.number, image.tag.trim_matches('"').to_string())),
-                None => ready = false,
-            }
+        let window = self.preview.display.as_ref().map_or_else(PageWindow::default, |d|
+            PageWindow::at(&d.pages, self.scroll_y, self.viewport_h, self.zoom, PAGE_GAP));
+        let mut wanted = window.wanted.clone();
+        if self.export.is_some() && !wanted.contains(&1) && !wanted.is_empty() {
+            wanted.push(1); // PDF export panel pins its own first-page thumbnail.
         }
+        if wanted != self.preview.wanted_pages {
+            self.age_dirty = true;
+            self.preview.wanted_pages = wanted;
+        }
+        self.preview.request_visible_pages();
+        let ready = window.ready(&self.preview);
+        let mut tags: Vec<_> = self.preview.wanted_pages.iter().filter_map(|&n|
+            self.preview.page(n).map(|image| (n,image.tag.trim_matches('"').to_string()))).collect();
+        tags.sort_by_key(|(n,_)| *n);
         self.write_draft();
         self.drive_scroll();
         self.drive_editor_scroll();
@@ -1646,6 +1656,8 @@ impl App {
         let mut state = json!({
             "notes": self.notes.state(),
             "web": self.web.state(),
+            "pageWindow": { "total": total_pages, "visible": window.visible, "wanted": self.preview.wanted_pages,
+                "cached": tags.iter().map(|(n,_)| *n).collect::<Vec<_>>(), "ready": ready },
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
             "layoutStatus": self.layout_status(), "preset": self.presets.selected, "diagnostics": self.preview.diagnostics.iter().map(|d| json!({ "code": d.code, "message": d.message, "error": d.is_error() })).collect::<Vec<_>>(),
             "notice": self.notice.as_ref().map(|n| json!({ "kind": n.kind, "text": n.text, "choices": n.choices.iter().map(|c| c.0).collect::<Vec<_>>() })),
@@ -2183,7 +2195,7 @@ impl Default for App {
             scroll_target: None,
             scroll_step: None,
             scroll_failures: 0,
-            scroll_px_per_unit: 1.5,
+            scroll_px_per_unit: if active_backend_name() == "age" { 40.0/120.0 } else { 1.5 },
             viewport_w: 0.0,
             pointer: None,
             pointer_meta: None,

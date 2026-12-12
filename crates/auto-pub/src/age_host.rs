@@ -53,6 +53,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 // Opt-in only for the embedded visual replay. Match the submitted revision
 // before capturing so an older frame cannot serve as typing evidence.
 pub(super) static VISUAL_CAPTURE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub(super) static PAGE_CAPTURE: AtomicU64 = AtomicU64::new(0);
 static VISUAL_REV: AtomicU64 = AtomicU64::new(u64::MAX);
 static DIALOG_TX: std::sync::OnceLock<Mutex<Option<mpsc::Sender<DialogRequest>>>> =
     std::sync::OnceLock::new();
@@ -547,7 +548,10 @@ impl FrameSource for AgeAppSource {
         if VISUAL_CAPTURE.get().is_some()
             && self.ui.component().writing.visual()
             && (self.ui.component().doc.is_dirty() || self.ui.component().web.open
-                || !self.ui.component().notes.painted.is_empty())
+                || !self.ui.component().notes.painted.is_empty()
+                || (PAGE_CAPTURE.load(Ordering::Relaxed) == 15
+                    && self.ui.component().current_page() == Some(15)
+                    && self.ui.component().preview.page(15).is_some()))
         {
             let _ = VISUAL_REV.compare_exchange(u64::MAX, self.rev, Ordering::Relaxed, Ordering::Relaxed);
         }

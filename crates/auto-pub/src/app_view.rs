@@ -714,7 +714,9 @@ impl App {
                     Some(image) => View::image_styled(image.data_url.to_string(), &format!("w-[{w:.2}px] h-[{h:.2}px] bg-white shadow")),
                     None => View::col()
                         .style(&format!("w-[{w:.2}px] h-[{h:.2}px] bg-neutral-200 items-center justify-center"))
-                        .child(text(format!("第 {} 页渲染中…", number), "text-xs text-neutral-500"))
+                        .child(text(if self.preview.wanted_pages.contains(&number) {
+                            format!("第 {number} 页渲染中…")
+                        } else { format!("第 {number} 页") }, "text-xs text-neutral-500"))
                         .build(),
                 };
                 let hit = View::MouseArea {

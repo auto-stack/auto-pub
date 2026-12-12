@@ -202,6 +202,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "palette" => stage_visual(&ctx, true),
         "web" => stage_web(&ctx),
         "notes" => stage_notes(&ctx),
+        "page-window" => stage_page_window(&ctx),
         _ => stage_main(&ctx),
     }
 }
@@ -280,6 +281,49 @@ fn stage_notes(ctx: &Ctx) {
         && s.state["dirty"]==false && s.editor_text==text,700)
         && std::fs::read_to_string(&path).as_deref().ok()==Some(text);
     ctx.log("notes.roundtrip",json!({"pass":pass,"originalLayout":revision}));
+    ctx.command(Cmd::Exit);
+}
+
+fn stage_page_window(ctx: &Ctx) {
+    let path = ctx.out.join("geometry.ad");
+    if path.exists() || std::fs::write(&path,"# 页图几何检查\n").is_err() { return ctx.abort("geometry fixture"); }
+    ctx.command(Cmd::Open(path.clone()));
+    let focused = |s:&Shared,n:u32| s.state["pageWindow"]["total"] == 30
+        && s.state["pageWindow"]["visible"] == json!([n])
+        && s.page_tags.iter().any(|p|p.0 == n)
+        && s.pages_loaded && s.state["ui"]["pageIndex"] == n;
+    if !wait(&ctx.shared, |s|s.state["engine"] == "geometry-only" && s.pages_loaded
+        && s.state["ui"]["viewportH"].as_f64().unwrap_or(0.) > 0., 2600) { return ctx.abort("geometry open"); }
+    #[cfg(feature = "ui-age")]
+    if age_host::is_active() {
+        let _ = age_host::VISUAL_CAPTURE.set(ctx.out.join("page15.png"));
+        age_host::PAGE_CAPTURE.store(15,Ordering::Relaxed);
+    }
+    ctx.command(Cmd::Reveal(15,0.));
+    if !wait(&ctx.shared,|s| focused(s,15) && s.state["pageWindow"]["wanted"]==json!([15,14,16])
+        && s.state["pageWindow"]["cached"].as_array().is_some_and(|v|v.len()<3),3000) {
+        return ctx.abort("visible page before neighbours");
+    }
+    ctx.log("window.visible",get(&ctx.shared,|s|s.state["pageWindow"].clone()));
+    if !wait(&ctx.shared,|s|focused(s,15) && s.state["pageWindow"]["cached"]==json!([14,15,16])
+        && s.events.iter().any(|e|e["kind"]=="age.frame" && e["data"]["visualSnapshot"]==true),1800) {
+        return ctx.abort("stable window or capture");
+    }
+    ctx.command(Cmd::Reveal(30,0.));
+    if !wait(&ctx.shared,|s|focused(s,30) && s.state["pageWindow"]["cached"]==json!([29,30]),2700) {
+        return ctx.abort("last page");
+    }
+    ctx.log("window.last",get(&ctx.shared,|s|s.state["pageWindow"].clone()));
+    let zoom = get(&ctx.shared,|s|s.state["zoom"].clone());
+    ctx.command(Cmd::Zoom(1.2));
+    if !wait(&ctx.shared,|s|s.state["zoom"] != zoom && s.pages_loaded && s.page_tags.len() <= 4,700) {
+        return ctx.abort("zoom");
+    }
+    ctx.command(Cmd::Open(path));
+    let pass = wait(&ctx.shared,|s|s.pages_loaded && !s.page_tags.is_empty()
+        && s.page_tags.iter().all(|(_,tag)|tag.starts_with("fixture-2-"))
+        && s.state["selection"].is_null(),1400);
+    ctx.log("window.result",json!({"pass":pass,"window":get(&ctx.shared,|s|s.state["pageWindow"].clone())}));
     ctx.command(Cmd::Exit);
 }
 
@@ -1320,7 +1364,7 @@ fn stage_v01(ctx: &Ctx) {
     // 页码：下一页、上一页。
     let rev_before = ctx.layout_revision();
     let tags_before = page_tags(ctx);
-    let total = page_tags(ctx).len().max(1) as u64;
+    let total = get(&ctx.shared, |s| s.state["pageWindow"]["total"].as_u64().unwrap_or(0)).max(1);
     let start_page = get(&ctx.shared, |s| s.state["ui"]["pageIndex"].as_u64().unwrap_or(1)).clamp(1, total);
     page_step(ctx, 1);
     let page_after_next = get(&ctx.shared, |s| s.state["ui"]["pageIndex"].as_u64().unwrap_or(0));

@@ -67,6 +67,48 @@ pub struct PageInfo {
     pub height: f32,
 }
 
+/// Actual page order matters. Ask for visible pages before speculative neighbours.
+#[derive(Default, Debug, PartialEq)]
+pub struct PageWindow {
+    pub visible: Vec<u32>,
+    pub wanted: Vec<u32>,
+}
+
+impl PageWindow {
+    pub fn at(pages: &[PageInfo], scroll: f32, height: f32, zoom: f32, gap: f32) -> Self {
+        if pages.is_empty() { return Self::default(); }
+        let top = scroll.max(0.0);
+        let end = top + height.max(1.0);
+        let mut y = gap; // p-6 outer padding in the native scroll region
+        let mut first = None;
+        let mut last = 0;
+        let mut nearest = 0;
+        let mut distance = f32::INFINITY;
+        for (i,page) in pages.iter().enumerate() {
+            let bottom = y + page.height * zoom;
+            let delta = (y - end).max(top - bottom).max(0.0);
+            if delta < distance { distance = delta; nearest = i; }
+            if bottom > top && y < end {
+                first.get_or_insert(i);
+                last = i;
+            }
+            if y >= end { break; }
+            y = bottom + gap;
+        }
+        let start = first.unwrap_or(nearest);
+        if first.is_none() { last = nearest; }
+        let visible: Vec<_> = pages[start..=last].iter().map(|p| p.number).collect();
+        let mut wanted = visible.clone();
+        if start > 0 { wanted.push(pages[start-1].number); }
+        if let Some(next) = pages.get(last+1) { wanted.push(next.number); }
+        Self { visible, wanted }
+    }
+
+    pub fn ready(&self, model: &PreviewModel) -> bool {
+        !self.visible.is_empty() && self.visible.iter().all(|&n| model.page(n).is_some())
+    }
+}
+
 /// 最近一次成功排版（last-good）的产物身份。
 #[derive(Clone, Debug)]
 pub struct Display {
@@ -247,6 +289,7 @@ impl PreviewModel {
         }
         self.requested.clear();
         self.pages.clear();
+        self.wanted_pages = vec![1];
         self.revision_texts.clear();
         self.pending_text = None;
         self.awaiting_edit = None;
@@ -338,6 +381,12 @@ impl PreviewModel {
         let mut events = vec![];
         for reply in replies {
             let Some(kind) = self.pending.remove(&reply.id) else { continue };
+            if let Pending::Page { revision, number } = &kind {
+                if !self.wanted_pages.contains(number)
+                    || self.display.as_ref().map(|d| d.revision) != Some(*revision) {
+                    continue;
+                }
+            }
             let revision_before = self.display.as_ref().map(|d| d.revision);
             match (kind, reply.result) {
                 (Pending::Open, Ok(result)) => {
@@ -415,7 +464,6 @@ impl PreviewModel {
                 events.push(PreviewEvent::State);
             }
         }
-        self.request_visible_pages();
         events
     }
 
@@ -486,6 +534,12 @@ impl PreviewModel {
         let revision = display.revision;
         let total = display.pages.len() as u32;
         let wanted: Vec<u32> = self.wanted_pages.iter().copied().filter(|n| *n >= 1 && *n <= total).collect();
+        let keep = |r: u64, n: u32| r == revision && wanted.contains(&n);
+        self.pages.retain(|&(r,n),_| keep(r,n));
+        self.requested.retain(|&(r,n)| keep(r,n));
+        // Drop old request IDs as well. A page may leave and re-enter while its
+        // original render is still in flight, even within the same revision.
+        self.pending.retain(|_,p| !matches!(p,Pending::Page{revision:r,number:n} if !keep(*r,*n)));
         for number in wanted {
             if self.pages.contains_key(&(revision, number)) || self.requested.contains(&(revision, number)) {
                 continue;
@@ -684,6 +738,46 @@ mod tests {
     }
 
     /// 页图缓存有界：只为需要的页发请求，已缓存的页不重复请求。
+    #[test]
+    fn page_window_handles_padding_zoom_gap_and_mixed_sizes() {
+        let mut pages: Vec<_> = (1..=30).map(|number| PageInfo {number,width:600.,height:800.}).collect();
+        let view = PageWindow::at(&pages, 14.*824.+24., 800., 1.,24.);
+        assert_eq!(view.visible,vec![15]);
+        assert_eq!(view.wanted,vec![15,14,16]);
+        assert_eq!(PageWindow::at(&pages,0.,0.,1.,24.).wanted,vec![1,2]);
+        assert_eq!(PageWindow::at(&pages,90000.,500.,1.,24.).wanted,vec![30,29]);
+        assert_eq!(PageWindow::at(&pages,826.,2.,1.,24.).visible,vec![1]);
+        assert_eq!(PageWindow::at(&pages,0.,900.,0.5,24.).visible,vec![1,2,3]);
+        pages[0].height = 100.;
+        assert_eq!(PageWindow::at(&pages,148.,800.,1.,24.).visible,vec![2]);
+        assert_eq!(PageWindow::at(&[],0.,900.,1.,24.),PageWindow::default());
+    }
+
+    #[test]
+    fn page_window_visible_ready_before_neighbours_and_late_responses_are_discarded() {
+        let mut model = PreviewModel::default();
+        model.apply_state(&state(1,"success",1,30));
+        let view = PageWindow {visible:vec![15], wanted:vec![15,14,16]};
+        model.wanted_pages = view.wanted.clone();
+        let take = |model:&mut PreviewModel,n|model.test_enqueue(Pending::Page{revision:1,number:n});
+        let focus = take(&mut model,15);
+        let late = take(&mut model,16);
+        assert!(!view.ready(&model));
+        model.on_reply(vec![page_reply(focus,"current",Some("dg=="))]);
+        assert!(view.ready(&model));
+        model.requested.insert((1,16));
+        model.wanted_pages = vec![30,29];
+        model.request_visible_pages();
+        assert!(model.pages.is_empty() && model.requested.is_empty());
+        model.wanted_pages = view.wanted.clone();
+        let again = take(&mut model,16);
+        model.on_reply(vec![page_reply(again,"new",Some("dg==")),page_reply(late,"stale",Some("cw=="))]);
+        assert_eq!(model.page(16).unwrap().tag,"new");
+        model.apply_state(&state(2,"success",2,30));
+        assert!(model.pages.is_empty());
+        assert!(!view.ready(&model));
+    }
+
     #[test]
     fn page_cache_is_bounded_to_wanted_pages_of_the_display_revision() {
         let mut model = PreviewModel::default();
