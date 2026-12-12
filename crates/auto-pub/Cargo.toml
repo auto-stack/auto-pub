@@ -37,7 +37,9 @@ ui-age = ["auto-ui-runtime/age-renderqueue", "dep:agp", "dep:glam", "dep:iced_wg
 age-probe = ["ui-age"]
 
 [dependencies]
-auto-ui-runtime = { path = "../../../auto-ui/crates/auto-ui-runtime" }
+autodown-core = { path = "../../../auto-down/autodown/packages/engine/rust" }
+regex = "1"
+auto-ui-runtime = { path = "../../../auto-ui/crates/auto-ui-runtime", features = ["autodown"] }
 auto-host-runtime = { path = "../../../auto-lang/crates/auto-host-runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

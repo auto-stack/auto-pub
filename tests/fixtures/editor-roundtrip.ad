@@ -1,0 +1,18 @@
+---
+title: "研究🙂方法"
+custom-field: preserve-me
+---
+
+# 引言 ^intro
+
+可编辑段落。
+
+**重点** 与 [[研究笔记]] 以及 [文档](https://example.org/).
+
+![示意图](./diagram.svg)
+
+%{
+a^2 + b^2 = c^2
+}%
+
+@future-node{保留未知字段}

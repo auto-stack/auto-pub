@@ -323,6 +323,7 @@ dependencies = [
  "iced_widget",
  "image",
  "kira",
+ "rapier2d",
  "rapier3d",
  "serde",
  "serde_json",
@@ -995,10 +996,12 @@ dependencies = [
  "agp",
  "auto-host-runtime",
  "auto-ui-runtime",
+ "autodown-core",
  "base64 0.22.1",
  "dirs",
  "glam 0.34.3",
  "iced_wgpu",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -1105,6 +1108,7 @@ dependencies = [
  "auto-ui-compiler",
  "auto-ui-dialect",
  "auto-val",
+ "autodown-core",
  "autographics-auto-driver",
  "axum",
  "base64 0.22.1",
@@ -1125,6 +1129,7 @@ dependencies = [
  "inventory",
  "kamadak-exif",
  "lazy_static",
+ "libc",
  "log",
  "miette",
  "notify",
@@ -1173,6 +1178,10 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "autodown-core"
+version = "0.1.0"
 
 [[package]]
 name = "autographics-auto-driver"
@@ -5689,6 +5698,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "parry2d"
+version = "0.31.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe1ba500175e957aaa27ddc92290ec8ff503d73331365443660816d6302e2a31"
+dependencies = [
+ "approx",
+ "arrayvec",
+ "bitflags 2.13.2",
+ "downcast-rs 2.0.2",
+ "either",
+ "ena",
+ "foldhash 0.2.0",
+ "glamx",
+ "hashbrown 0.17.2",
+ "indexmap",
+ "log",
+ "num-derive 0.5.1",
+ "num-traits",
+ "ordered-float",
+ "simba",
+ "slab",
+ "smallvec",
+ "spade",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parry3d"
 version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6086,6 +6122,28 @@ name = "rangemap"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2d43a8c8c74056248124068fde0df374d1ddf9039e747d190f01c36faeaab08"
+
+[[package]]
+name = "rapier2d"
+version = "0.36.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b73d84c8e78f4fbd46fb5c800bbdb15cad6ef2bd517de6a4d31fe60edd838f8d"
+dependencies = [
+ "approx",
+ "arrayvec",
+ "bitflags 2.13.2",
+ "glamx",
+ "log",
+ "nalgebra",
+ "num-traits",
+ "parry2d",
+ "profiling",
+ "serde",
+ "simba",
+ "static_assertions",
+ "thiserror 2.0.21",
+ "wide",
+]
 
 [[package]]
 name = "rapier3d"

@@ -17,6 +17,8 @@ use auto_ui_runtime::ui::{Component, View};
 use auto_ui_runtime::ui::component::FocusRequest;
 #[path = "app_view.rs"]
 mod app_view;
+#[path = "visual.rs"]
+mod visual;
 #[path = "app_script.rs"]
 mod app_script;
 #[cfg(feature = "ui-age")]
@@ -78,7 +80,9 @@ struct EditorStep {
 #[derive(Clone, Debug)]
 pub enum Msg {
     Tick,
-    EditorChanged,
+    EditorChanged(u64),
+    SwitchEditor,
+    Bold,
     Zoom(f32),
     FitWidth,
     Actual,
@@ -204,6 +208,7 @@ pub enum Cmd {
     Find(String),
     FindNext,
     FocusEditor,
+    SwitchEditor,
     Exit,
 }
 
@@ -290,6 +295,7 @@ pub struct App {
     find_open: bool,
     query: String,
     editor_text: String,
+    writing: visual::Writing,
     draft_dirty: bool,
     draft_written: Option<Instant>,
     /// 等待源稿快照的定位：显示版本与要补全的记录。
@@ -454,6 +460,7 @@ impl App {
 
     fn push_editor_text(&mut self) {
         self.editor_text = self.doc.text.clone();
+        self.writing.reset(&self.editor_text);
         code_editor::code_editor_set_text(EDITOR_KEY, &self.editor_text);
     }
 
@@ -724,12 +731,10 @@ impl App {
         if consistent {
             let (line, col) = line_col(&self.doc.text, range.start.utf16 as usize);
             let line = line.min(self.doc.text.split_inclusive('\n').count().saturating_sub(1));
-            let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
-            code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
-            self.follow_caret();
+            self.focus_source(line, col);
             base["range"] = self.show_range(range);
             base["line0"] = json!(line);
-            base["cursor"] = json!(code_editor::code_editor_cursor(EDITOR_KEY));
+            base["cursor"] = json!(self.writing_cursor());
             self.notice = None;
         } else {
             let snapshot_line = line_col(snapshot, (range.start.utf16 as usize).min(snapshot.encode_utf16().count())).0;
@@ -780,6 +785,10 @@ impl App {
     }
 
     fn drive_editor_scroll(&mut self) {
+        if self.writing.visual() {
+            self.drive_visual_jump();
+            return;
+        }
         let Some(started) = self.editor_follow else { return };
         // 等设置光标后的那一帧布局。
         if self.editor_step.is_none() && started.elapsed() < Duration::from_millis(120) {
@@ -898,9 +907,9 @@ impl App {
 
     /// 源稿 → 页面：光标所在块在当前显示版本上的位置。
     fn jump_to_page(&mut self) {
-        let Some((line, col, _)) = code_editor::code_editor_cursor(EDITOR_KEY) else { return };
+        let Some((line, col, _)) = self.writing_cursor() else { return };
         let offset = utf16_of(&self.doc.text, line, col);
-        let selection = code_editor::code_editor_selection(EDITOR_KEY);
+        let selection = self.writing_selection();
         let Some(index) = self.linked_block(selection, line, col)
             .filter(|_| selection.is_none() || self.preview.display_is_current()) else { return };
         self.set_selected(index);
@@ -918,9 +927,7 @@ impl App {
         let Some(heading) = outline.headings.get(index).cloned() else { return };
         let located = outline.locate(&heading, &self.doc.text);
         let (line, col) = line_col(&self.doc.text, located.range.start);
-        let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
-        code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
-        self.follow_caret();
+        self.focus_source(line, col);
         let origins = self.preview.origins().to_vec();
         let page = origins.iter().position(|o| o.node == heading.id).map(|i| (i, origins[i].page, origins[i].y));
         if let Some((i, page, y)) = page {
@@ -929,7 +936,7 @@ impl App {
         }
         self.record(
             "outline.jump",
-            json!({ "id": heading.id, "text": heading.text, "line0": line, "col": col, "cursor": code_editor::code_editor_cursor(EDITOR_KEY),
+            json!({ "id": heading.id, "text": heading.text, "line0": line, "col": col, "cursor": self.writing_cursor(),
                 "page": page.map(|p| p.1), "outlineRevision": outline.revision, "docRevision": self.doc.revision }),
         );
     }
@@ -1043,15 +1050,13 @@ impl App {
         let target = self.diagnostic_target(&diag);
         let (how, line) = match &target {
             Ok((how, line)) => {
-                let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
-                code_editor::code_editor_set_cursor(EDITOR_KEY, line.0, line.1);
-                self.follow_caret();
+                self.focus_source(line.0, line.1);
                 (*how, Some(*line))
             }
             Err(_) => ("none", None),
         };
         self.record("diag.locate", json!({ "index": index, "code": diag.code, "text": Self::diag_text(&diag), "level": Self::diag_level(&diag), "how": how, "line0": line.map(|l| l.0),
-            "reason": target.err(), "cursor": code_editor::code_editor_cursor(EDITOR_KEY), "located": line.is_some() }));
+            "reason": target.err(), "cursor": self.writing_cursor(), "located": line.is_some() }));
     }
 
     /// 当前修订能否导出：按钮与快捷键共用。不能时给出原因。
@@ -1562,7 +1567,7 @@ impl App {
         // 联动高亮绑定文档与显示修订；任一变化或显示版本失效即清除。
         let prev_sel = self.editor_selection;
         let prev_range = self.range_revision;
-        self.editor_selection = code_editor::code_editor_selection(EDITOR_KEY);
+        self.editor_selection = self.writing_selection();
         if self.range_revision.is_some()
             && (self.range_revision != self.current_display_revision().map(|revision| (self.doc.revision, revision))
                 || self.editor_selection.is_some()) {
@@ -1571,7 +1576,7 @@ impl App {
         if self.editor_selection != prev_sel || self.range_revision != prev_range {
             self.age_dirty = true;
         }
-        let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
+        let cursor = self.writing_cursor();
         let caret_block = cursor.and_then(|(line, col, _)| self.linked_block(self.editor_selection, line, col))
             .filter(|_| self.preview.display_is_current());
         if caret_block != self.caret_block {
@@ -1631,6 +1636,10 @@ impl App {
         });
         let mut shared = self.shared.lock().expect("shared");
         state["scroll"] = json!({ "x": self.scroll_x_holder, "y": self.scroll_y, "target": self.scroll_target, "viewport": shared.viewport });
+        if self.writing.visual() {
+            let core = auto_ui_runtime::ui::autodown_editor::autodown_editor(&self.writing.key());
+            state["visual"] = json!({"epoch":self.writing.epoch(), "blocks":core.block_rects().len(), "focus":core.focused_block()});
+        }
         shared.ticks += 1;
         shared.pages_loaded = ready;
         shared.display_revision = self.preview.display.as_ref().map(|d| d.revision);
@@ -1732,6 +1741,7 @@ impl App {
                     self.on(Msg::Query(query));
                 }
                 Cmd::FindNext => self.on(Msg::FindNext),
+                Cmd::SwitchEditor => self.on(Msg::SwitchEditor),
                 Cmd::FocusEditor => {
                     let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                 }
@@ -1762,15 +1772,9 @@ impl Component for App {
                 self.run_commands();
                 self.poll();
             }
-            Msg::EditorChanged => {
-                let text = code_editor::code_editor_text(EDITOR_KEY).unwrap_or_default();
-                if text != self.editor_text {
-                    self.editor_text = text.clone();
-                    self.doc.set_text(&text);
-                    self.preview.edit(&text);
-                    self.draft_dirty = true;
-                }
-            }
+            Msg::EditorChanged(epoch) => self.editor_changed(epoch),
+            Msg::SwitchEditor => self.switch_editor(),
+            Msg::Bold => self.bold_selection(),
             Msg::Zoom(delta) => {
                 self.zoom = (self.zoom * delta).clamp(0.25, 4.0);
                 self.fit_width = false;
@@ -1871,8 +1875,8 @@ impl Component for App {
             Msg::FindToggle => self.find_open = !self.find_open,
             Msg::Query(query) => self.query = query,
             Msg::FindNext => {
-                let found = code_editor::code_editor_find(EDITOR_KEY);
-                let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
+                let found = if self.writing.visual() { self.visual_find_next() } else { code_editor::code_editor_find(EDITOR_KEY) };
+                let cursor = self.writing_cursor();
                 let line_has = cursor.and_then(|(line, _, _)| self.doc.text.lines().nth(line)).is_some_and(|l| !self.query.is_empty() && l.contains(&self.query));
                 self.record("find.next", json!({ "query": self.query, "found": found, "cursor": cursor, "lineHasQuery": line_has }));
             }
@@ -2122,6 +2126,7 @@ fn ensure_auto_session(backend: &str, age_cap: Option<&str>) {
 
 impl Default for App {
     fn default() -> Self {
+        #[cfg(not(test))]
         ensure_auto_session(active_backend_name(), None);
         let mut app = App {
             doc: DocumentState::new_untitled(),
@@ -2175,6 +2180,7 @@ impl Default for App {
             find_open: false,
             query: String::new(),
             editor_text: String::new(),
+            writing: visual::Writing::default(),
             draft_dirty: false,
             draft_written: None,
             jump_waiting: None,

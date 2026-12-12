@@ -562,6 +562,19 @@ impl FrameSource for AgeAppSource {
     }
 
     fn on_input(&mut self, input: &InputMsg) {
+        let app = self.ui.component_mut();
+        match input {
+            InputMsg::ImePreedit { text, .. } => app.writing.composing = !text.is_empty(),
+            InputMsg::ImeCommit { .. } | InputMsg::ImeCancelled { .. } => app.writing.composing = false,
+            InputMsg::KeyPressed { key: key @ (0x59 | 0x5A), modifiers, .. }
+                if modifiers & 0b1110 == 0b0010 && app.writing_history_active() =>
+            {
+                app.history_step(*key == 0x59 || modifiers & 1 != 0);
+                self.rev += 1;
+                return;
+            }
+            _ => {}
+        }
         if self.handle_age_shortcut(input) {
             self.rev += 1;
             return;

@@ -198,12 +198,63 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "scrollkeep" => stage_scrollkeep(&ctx),
         "caret" => stage_caret(&ctx),
         "age_v02" => stage_age_v02(&ctx),
+        "visual" => stage_visual(&ctx),
         _ => stage_main(&ctx),
     }
 }
 
 fn sample_dir() -> PathBuf {
     auto_pub::resources::autodown().map(|p| p.join("samples")).unwrap_or_else(|| PathBuf::from("samples"))
+}
+
+// Only edit a newly created scratch manuscript. Observe the actual foreground
+// widget and its on_change path, separately from the core input tests.
+fn stage_visual(ctx: &Ctx) {
+    let path = ctx.out.join("visual.ad");
+    let original = "---\ntitle: 原生编辑验证\n---\n\n# 研究🙂方法\n\n实验记录。\n\n- 结果\n";
+    let Ok(mut file) = std::fs::File::create_new(&path) else { return ctx.abort("fresh output directory required") };
+    if std::io::Write::write_all(&mut file, original.as_bytes()).is_err() {
+        return ctx.abort("fixture write failed");
+    }
+    drop(file);
+    ctx.command(Cmd::Open(path.clone()));
+    if !wait(&ctx.shared, |s| s.editor_text == original, 1200) { return ctx.abort("open") }
+    let starts_visual = get(&ctx.shared, |s| !s.state["visual"].is_null());
+    if !starts_visual {
+        ctx.command(Cmd::SwitchEditor);
+    }
+    if !wait(&ctx.shared, |s| s.state["visual"]["blocks"].as_u64() == Some(3), 1400) {
+        return ctx.abort("native blocks not laid out");
+    }
+    let (hwnd, scale) = get(&ctx.shared, |s| (s.hwnd.unwrap(), s.dpi as f32 / 96.));
+    let x = editor_x(&ctx.shared) + editor_w(&ctx.shared) / 2.;
+    wininput::post_set_focus(hwnd);
+    for y in [210., 235., 185.] {
+        wininput::post_click(hwnd, (x * scale) as i32, (y * scale) as i32);
+        if wait(&ctx.shared, |s| s.state["visual"]["focus"].is_number(), 260) { break; }
+    }
+    if !get(&ctx.shared, |s| s.state["visual"]["focus"].is_number()) { return ctx.abort("focus") }
+    wininput::post_key(hwnd, 0x51, false);
+    if !wait(&ctx.shared, |s| s.editor_text != original, 750) { return ctx.abort("native typing") }
+    let changed = get(&ctx.shared, |s| s.editor_text.clone());
+    if changed.len() != original.len()+1 || changed.replace(['q','Q'],"") != original {
+        return ctx.abort("unexpected edit");
+    }
+    ctx.shot("visual.png");
+    wininput::post_key(hwnd, 0x5A, true);
+    if !wait(&ctx.shared, |s| s.editor_text == original, 700) { return ctx.abort("undo") }
+    ctx.command(Cmd::SwitchEditor);
+    if !wait(&ctx.shared, |s| s.state["visual"].is_null(), 700) { return ctx.abort("source switch") }
+    wininput::post_key(hwnd, 0x59, true);
+    if !wait(&ctx.shared, |s| s.editor_text == changed, 700) { return ctx.abort("redo") }
+    ctx.command(Cmd::Save);
+    if !wait(&ctx.shared, |s| s.state["dirty"] == false, 750) { return ctx.abort("save") }
+    if std::fs::read_to_string(&path).ok().as_ref() != Some(&changed) { return ctx.abort("disk bytes") }
+    ctx.command(Cmd::Open(path));
+    if !starts_visual { ctx.command(Cmd::SwitchEditor); }
+    let pass = wait(&ctx.shared, |s| s.editor_text == changed && s.state["visual"]["blocks"] == 3, 750);
+    ctx.log("visual.roundtrip",json!({"pass":pass,"backend":active_backend_name(),"scale":scale}));
+    ctx.command(Cmd::Exit);
 }
 
 fn stage_crash(ctx: &Ctx) {

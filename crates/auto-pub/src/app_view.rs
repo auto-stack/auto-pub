@@ -2,7 +2,6 @@
 //! 视图只读 `App` 状态；各栏宽度取自 [`App::geometry`]，与点击映射和滚轮投递共用。
 
 use super::*;
-use auto_ui_runtime::ui::code_editor;
 use auto_ui_runtime::ui::view::{PopoverAnchor, PopoverPlacement};
 
 /// 当前修订不能导出时的导出按钮样式；按钮仍可点，用来说明原因。
@@ -248,11 +247,29 @@ impl App {
                     .style("items-center bg-[#e9e7de] px-2 py-1")
                     .child(View::row().spacing(2).style("items-center bg-white rounded-md px-3 py-1.5").child(text(self.doc.display_name(), "text-sm text-neutral-800")).child(text("×", "text-sm text-neutral-500")).build())
                     .child(fill())
+                    .child(tool(if self.writing.visual() { "源码" } else { "可视化" }, false, Msg::SwitchEditor))
                     .child(tool(&format!("诊断{}", self.diag_badge()), self.diag_open, Msg::DiagToggle))
                     .build(),
             )
             .children(self.find_panel())
-            .child(
+            .child(if self.writing.visual() {
+                View::col().style("flex-1 min-h-0 w-full bg-white")
+                    .child(View::row().style("items-center px-2 py-1 border-b border-neutral-200")
+                        .child(tool("加粗", false, Msg::Bold))
+                        .child(text("  选中文字设置格式   ·   输入 / 插入内容", "text-xs text-neutral-500"))
+                        .build())
+                    .child(View::scrollable(View::AutodownEditor {
+                        key: self.writing.key(),
+                        value: self.writing.seed().to_owned(),
+                        is_final: true,
+                        on_change: Some(Msg::EditorChanged(self.writing.epoch())),
+                        on_focus: None,
+                        on_link: None,
+                        placeholder: Some("开始写作…".into()),
+                        style: None,
+                    }).offset((0., self.writing.scroll)).style("flex-1 min-h-0 w-full").build())
+                    .build()
+            } else {
                 View::code_editor(EDITOR_KEY)
                     .value(self.editor_text.clone())
                     // AutoDown 没有专门的语法，先用 Markdown 的着色近似。
@@ -260,9 +277,9 @@ impl App {
                     .search(self.query.clone())
                     .line_numbers(true)
                     .font_size(13.0)
-                    .on_change(Msg::EditorChanged)
-                    .build(),
-            )
+                    .on_change(Msg::EditorChanged(self.writing.epoch()))
+                    .build()
+            })
             .child(self.diagnostics_drawer())
             .build()
     }
@@ -442,7 +459,7 @@ impl App {
         if !self.find_open {
             return vec![];
         }
-        let selection = code_editor::code_editor_cursor(EDITOR_KEY)
+        let selection = self.writing_cursor()
             .filter(|(_, _, bytes)| *bytes > 0)
             .map(|(line, col, bytes)| format!("选区：{} 行 {} 列起，{bytes} 字节", line + 1, col + 1));
         let mut items = vec![View::row()
