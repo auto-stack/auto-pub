@@ -1,8 +1,8 @@
 # AutoPub
 
-AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者在同一份 AutoDown 源稿中写作，通过切换 Auto 模板预览不同版式，并导出 PDF。
+AutoPub 是基于 AutoUI 的 AutoOS 文档创作与出版应用。它与知识库应用 AutoJade 共享 AutoDown 文档格式，独立支持本地稿件。作者在同一份源稿中写作，通过切换 Auto 模板预览不同版式，并导出 PDF。
 
-首个目标是论文写作与排版，之后扩展到书籍、报纸及其他专业文档。
+下一阶段将接入 AutoDown 现有可视化编辑器，支持彩色高亮、HTML 博客和本地批注，继续解决长稿预览。当前版本仍使用源码编辑和 PDF 输出。详见[下一阶段路线](docs/roadmap.md#下一阶段)。
 
 - [产品与界面设计](docs/design.md)
 - [交付路线](docs/roadmap.md)

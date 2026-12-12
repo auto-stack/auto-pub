@@ -12,9 +12,21 @@
 | [006 ACE 出版模板执行迁移](archived/006-ace-publishing-runtime.md) | 双栏与单栏论文闭环迁移到当前 ACE 执行端。 | 使用 003、004 的已验出版路径作对照，可与 007 探针并行。 | archived（`paper.ad` V-01～V-04 终审通过并合入 `main`，见 [006 交付报告](../reports/006-ace-publishing-runtime.md) · [006 终审](../reviews/006-ace-publishing-runtime.md)；多页上限见 G-05／G-06） |
 | [007 AGE 原生论文工作区适配](archived/007-age-native-workspace.md) | 验证 AGE 页图与输入，接入工作区并完成 ACE／AGE 联验。 | 探针可先启动，Windows 默认入口的联合验收依赖 006 交付。 | archived（V-01～V-04 终审通过并合入 `main`，Windows 默认切为 AGE，`--dpi-unaware` / `--age-scale 1.25,1.5` / 216 DPI 验证，见 [007 交付报告](../reports/007-age-native-workspace.md) · [007 终审](../reviews/007-age-native-workspace.md)） |
 
-首批围绕 Windows 原生论文工作流推进。先执行 001，同时启动 002 的文件和状态层、003 的会话回放。阶段 2 的双版式并排对照、书籍、演示和报纸沿用路线中的后续阶段。
+## 第二批 · 可视化写作与多端出版
 
-001～007 是 AutoPub 仓库内编号。上游缺口以复现证据交给对应仓库取号。
+对应[设计 §7](../design.md#7-可视化写作与多端出版)与[下一阶段路线](../roadmap.md#下一阶段)。以下均为 r1 草案，尚未实施。
+
+| 计划 | 首个可执行任务 | 前置 |
+| --- | --- | --- |
+| [008 AutoDown 可视化编辑与源码切换](008-autodown-visual-editor.md) | 在 AGE 窗口对照 AutoDown demo，验证中文输入、选区、写回和撤销。 | 先启动 |
+| [009 正文彩色高亮与块编辑工具](009-color-and-block-tools.md) | 验证字色、底色的共享表示和可逆保存。 | 008 |
+| [010 HTML 博客模板、预览与离线导出](010-html-blog-export.md) | 用技术文章验证静态 HTML 渲染与资源打包。 | 可独立启动 |
+| [011 长稿排版复验与原生按需取页](011-long-document-preview.md) | 分离中间稿执行预算和长稿输入问题。 | 可独立启动，衔接 003、004 |
+| [012 本地笔记、私人高亮与稿件批注](012-anchored-notes.md) | 用重复语句和移动段落验证锚点与离线保存方案。 | 008 |
+
+## 跨仓依赖与平台记录
+
+001～012 是 AutoPub 仓库内编号。上游缺口以复现证据交给对应仓库取号。
 
 上游缺口已取号，G-01 为 AutoUI PLAN-167，G-02 为 AutoUI PLAN-166，G-03 为 AutoDown PLAN-088，G-04 为 AutoUI PLAN-168；006 另记 G-05（ACE 50M 指令步数上限）与 G-06（ACE `env.get` 32K 缓冲区上限）待取号。[缺口与观察证据](evidence/upstream-gaps.md)
 
