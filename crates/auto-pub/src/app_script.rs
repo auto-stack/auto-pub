@@ -251,7 +251,8 @@ fn stage_visual(ctx: &Ctx) {
     if !wait(&ctx.shared, |s| s.state["dirty"] == false, 750) { return ctx.abort("save") }
     if std::fs::read_to_string(&path).ok().as_ref() != Some(&changed) { return ctx.abort("disk bytes") }
     ctx.command(Cmd::Open(path));
-    if !starts_visual { ctx.command(Cmd::SwitchEditor); }
+    // Reopening keeps the current source mode, regardless of the startup default.
+    ctx.command(Cmd::SwitchEditor);
     let pass = wait(&ctx.shared, |s| s.editor_text == changed && s.state["visual"]["blocks"] == 3, 750);
     ctx.log("visual.roundtrip",json!({"pass":pass,"backend":active_backend_name(),"scale":scale}));
     ctx.command(Cmd::Exit);

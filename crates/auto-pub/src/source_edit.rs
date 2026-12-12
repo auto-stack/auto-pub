@@ -8,6 +8,7 @@ use std::ops::Range;
 #[derive(Default, Debug)]
 pub struct LeafMap {
     pub leaves: Vec<Vec<(Range<usize>, Range<usize>)>>,
+    pub text: Vec<String>,
     // Byte ranges in emit_document() paired with their original source.
     projection: Vec<(Range<usize>, Range<usize>)>,
 }
@@ -84,7 +85,21 @@ impl LeafMap {
                 projection.push((pos..pos + value.len(), raw));
             }
         }
-        Self { leaves, projection }
+        let text = blocks
+            .iter()
+            .map(|block| {
+                block
+                    .inlines
+                    .iter()
+                    .map(|span| span.text.as_str())
+                    .collect::<String>()
+            })
+            .collect();
+        Self {
+            leaves,
+            text,
+            projection,
+        }
     }
 
     pub fn source_range(

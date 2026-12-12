@@ -7,10 +7,12 @@ use auto_ui_runtime::ui::code_editor::core::{with_font_system, EditorClipboard};
 mod source_edit;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
 use source_edit::{body_start, splice, unique, History, LeafMap};
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Default)]
 pub(super) struct Writing {
     epoch: u64,
+    instance: Option<u64>,
     visual: bool,
     seed: String,
     projection: String,
@@ -21,6 +23,7 @@ pub(super) struct Writing {
     map: std::sync::OnceLock<LeafMap>,
     pub(super) scroll: f32,
     jump: Option<(usize, usize)>,
+    select_to: Option<usize>,
     last_find: Option<(String, usize)>,
 }
 
@@ -37,10 +40,14 @@ impl Writing {
         &self.seed
     }
     pub fn key(&self) -> String {
-        format!("autopub-writing-{}", self.epoch)
+        format!(
+            "autopub-writing-{}",
+            self.instance.expect("mounted visual editor")
+        )
     }
 
     pub fn reset(&mut self, source: &str) {
+        self.release();
         self.history = History::default();
         self.shared_history = self.visual;
         self.composing = false;
@@ -50,17 +57,19 @@ impl Writing {
     fn mount(&mut self, source: &str, visual: bool) {
         self.map.take();
         self.jump = None;
+        self.select_to = None;
         self.last_find = None;
         self.scroll = 0.;
-        if self.visual {
-            autodown_editor_dispose(&self.key());
-        }
         self.epoch = NEXT.fetch_add(1, Ordering::Relaxed);
         self.visual = visual;
         self.body = body_start(source);
         self.seed.clear();
         self.projection.clear();
         if visual {
+            // Keep one native core per manuscript. AutoUI's registry returns
+            // static references, so disposing on every undo retains full buffers.
+            // Each remount still invalidates all older on_change callbacks.
+            self.instance.get_or_insert(self.epoch);
             self.shared_history = true;
             self.seed.push_str(&source[self.body..]);
             let editor = autodown_editor(&self.key());
@@ -72,8 +81,16 @@ impl Writing {
         }
     }
 
+    fn release(&mut self) {
+        if self.instance.is_some() {
+            autodown_editor_dispose(&self.key());
+            self.instance = None;
+        }
+    }
+
     fn changed(&mut self, source: &str) -> Result<Option<String>, ()> {
-        let current = autodown_editor(&self.key()).emit_document();
+        let editor = autodown_editor(&self.key());
+        let current = editor.emit_document();
         if current == self.projection {
             return Ok(None);
         }
@@ -86,15 +103,16 @@ impl Writing {
         let mut updated = source.to_owned();
         updated.replace_range(target, inserted);
         self.projection = current;
+        if editor.doc_selection().is_some_and(|(a, b)| a == b) {
+            editor.clear_doc_selection();
+        }
         Ok(Some(updated))
     }
 }
 
 impl Drop for Writing {
     fn drop(&mut self) {
-        if self.visual {
-            autodown_editor_dispose(&self.key());
-        }
+        self.release();
     }
 }
 
@@ -176,6 +194,41 @@ mod tests {
             app.on(Msg::EditorChanged(epoch));
         }
         assert!(app.writing.visual);
+    }
+
+    #[test]
+    fn jump_moves_the_editing_caret_after_unicode_and_middle_split() {
+        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = App::default();
+        app.doc.set_text("段落一\n\n甲🙂乙");
+        open_visual(&mut app);
+        focus_block(&mut app, 0);
+        app.focus_source(2, 2);
+        assert_eq!(app.writing_cursor(), Some((2, 2, 0)));
+        type_key(&mut app, EditorKey::Char('丙'));
+        assert_eq!(app.doc.text, "段落一\n\n甲🙂丙乙");
+        app.focus_source(0, 1);
+        type_key(&mut app, EditorKey::Enter);
+        assert_eq!(app.doc.text, "段\n\n落一\n\n甲🙂丙乙");
+        let editor = autodown_editor(&app.writing.key());
+        with_font_system(|fs| {
+            editor.render_frame(
+                fs,
+                460.,
+                Rgba {
+                    r: 0.,
+                    g: 0.,
+                    b: 0.,
+                    a: 1.,
+                },
+                None,
+            );
+        });
+        app.query = "落一".into();
+        assert!(app.visual_find_next());
+        assert_eq!(app.writing_cursor(), Some((2, 0, 6)));
+        type_key(&mut app, EditorKey::Char('新'));
+        assert_eq!(app.doc.text, "段\n\n新\n\n甲🙂丙乙");
     }
 
     #[test]
@@ -378,7 +431,9 @@ impl App {
             let pos = line_col(&text, text[..caret].encode_utf16().count());
             self.commit_writing(text);
             self.writing.mount(&self.doc.text, self.writing.visual);
-            if !self.writing.visual {
+            if self.writing.visual {
+                self.writing.jump = self.leaf_map().locate(&self.doc.text, caret);
+            } else {
                 self.sync_source();
                 code_editor::code_editor_set_cursor(EDITOR_KEY, pos.0, pos.1);
             }
@@ -412,6 +467,7 @@ impl App {
         self.writing.map.take();
         self.writing.last_find = None;
         self.writing.jump = None;
+        self.writing.select_to = None;
         self.doc.set_text(&text);
         self.preview.edit(&text);
         self.draft_dirty = true;
@@ -495,6 +551,30 @@ impl App {
             .get_or_init(|| LeafMap::build(&self.doc.text, &self.writing.projection))
     }
 
+    // New blocks are allocated at the end of the editor arena even when
+    // Enter splits a paragraph in the middle. Its geometry carries DFS order.
+    fn block_order(&self) -> Option<Vec<usize>> {
+        let rects = autodown_editor(&self.writing.key()).block_rects();
+        if rects.len() != self.leaf_map().leaves.len() {
+            return None;
+        }
+        let mut order = (0..rects.len()).collect::<Vec<_>>();
+        order.sort_by(|&a, &b| {
+            rects[a]
+                .y
+                .total_cmp(&rects[b].y)
+                .then_with(|| rects[a].x.total_cmp(&rects[b].x))
+        });
+        Some(order)
+    }
+
+    fn selected_source(&self, a: SelAnchor, b: SelAnchor) -> Option<std::ops::Range<usize>> {
+        let order = self.block_order()?;
+        let rank = |i| order.iter().position(|&id| id == i);
+        self.leaf_map()
+            .selection((rank(a.block)?, a.offset), (rank(b.block)?, b.offset))
+    }
+
     pub(super) fn writing_cursor(&self) -> Option<(usize, usize, usize)> {
         if !self.writing.visual {
             return code_editor::code_editor_cursor(EDITOR_KEY);
@@ -502,10 +582,11 @@ impl App {
         let editor = autodown_editor(&self.writing.key());
         let map = self.leaf_map();
         let (start, end) = if let Some((a, b)) = editor.doc_selection() {
-            let range = map.selection((a.block, a.offset), (b.block, b.offset))?;
+            let range = self.selected_source(a, b)?;
             (range.start, range.end)
         } else {
-            let block = editor.focused_block()?;
+            let id = editor.focused_block()?;
+            let block = self.block_order()?.iter().position(|&block| block == id)?;
             let byte = map.leaves.get(block)?.first()?.1.start;
             (byte, byte)
         };
@@ -521,8 +602,7 @@ impl App {
             return code_editor::code_editor_selection(EDITOR_KEY);
         }
         let (a, b) = autodown_editor(&self.writing.key()).doc_selection()?;
-        let map = self.leaf_map();
-        let range = map.selection((a.block, a.offset), (b.block, b.offset))?;
+        let range = self.selected_source(a, b)?;
         if range.is_empty() {
             return None;
         }
@@ -550,6 +630,7 @@ impl App {
                     .sum::<usize>();
             if let Some((block, offset)) = self.leaf_map().locate(&self.doc.text, byte) {
                 self.writing.jump = Some((block, offset));
+                self.writing.select_to = None;
                 self.drive_visual_jump();
                 return;
             }
@@ -563,7 +644,7 @@ impl App {
     }
 
     pub(super) fn drive_visual_jump(&mut self) {
-        let Some((block, byte)) = self.writing.jump else {
+        let Some((ordinal, byte)) = self.writing.jump else {
             return;
         };
         let editor = autodown_editor(&self.writing.key());
@@ -571,10 +652,15 @@ impl App {
         if rects.is_empty() {
             return;
         }
-        self.writing.jump = None;
-        if rects.len() != self.leaf_map().leaves.len() || block >= rects.len() {
+        let Some(block) = self.block_order().and_then(|o| o.get(ordinal).copied()) else {
             return;
-        }
+        };
+        let Some(prefix) = self.leaf_map().text[ordinal].get(..byte) else {
+            return;
+        };
+        let steps = prefix.graphemes(true).count();
+        self.writing.jump = None;
+        let end = self.writing.select_to.take().unwrap_or(byte);
         let r = rects[block];
         if editor.slash_menu_visible() {
             return;
@@ -592,26 +678,32 @@ impl App {
             );
             editor.handle_input(fs, DocInput::MousePressed { button, x, y }, &mut clip);
             editor.handle_input(fs, DocInput::MouseReleased { button, x, y }, &mut clip);
-            editor.handle_input(
-                fs,
-                DocInput::KeyPressed {
-                    key: EditorKey::Home,
-                    text: None,
-                    modifiers: EditorModifiers::none(),
-                },
-                &mut clip,
-            );
+            // A collapsed SelAnchor alone does not move the native editing
+            // caret. Use the control's own grapheme motion for text entry.
+            for key in
+                std::iter::once(EditorKey::Home).chain(std::iter::repeat_n(EditorKey::Right, steps))
+            {
+                editor.handle_input(
+                    fs,
+                    DocInput::KeyPressed {
+                        key,
+                        text: None,
+                        modifiers: EditorModifiers::none(),
+                    },
+                    &mut clip,
+                );
+            }
         });
         if editor.focused_block() != Some(block) {
             return;
         }
         editor.set_anchor_block(block as i32);
-        if byte > 0 {
+        if byte > 0 || end != byte {
             let pos = SelAnchor {
                 block,
                 offset: byte,
             };
-            editor.set_doc_selection(pos, pos);
+            editor.set_doc_selection(pos, SelAnchor { block, offset: end });
         }
         self.writing.scroll = (r.y - 48.).max(0.);
         self.age_dirty = true;
@@ -648,17 +740,8 @@ impl App {
         };
         self.writing.last_find = Some((self.query.clone(), found.end()));
         self.writing.jump = Some((i, lo));
+        self.writing.select_to = Some(hi);
         self.drive_visual_jump();
-        autodown_editor(&self.writing.key()).set_doc_selection(
-            SelAnchor {
-                block: i,
-                offset: lo,
-            },
-            SelAnchor {
-                block: i,
-                offset: hi,
-            },
-        );
         true
     }
 
@@ -700,8 +783,7 @@ impl App {
         };
         let body = &self.doc.text;
         let target = if let Some((a, b)) = editor.doc_selection() {
-            let map = self.leaf_map();
-            map.selection((a.block, a.offset), (b.block, b.offset))
+            self.selected_source(a, b)
                 .filter(|_| a.block == b.block)
                 .filter(|range| body.get(range.clone()) == Some(selected.as_str()))
         } else {
