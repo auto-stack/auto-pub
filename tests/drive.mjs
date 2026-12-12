@@ -18,8 +18,24 @@ export function drive(script, env = process.env) {
     }
   });
   let id = 0;
-  const call = (op, args = {}) => new Promise((resolve) => { const n = ++id; pending.set(n, resolve); child.stdin.write(JSON.stringify({ id: n, op, args }) + '\n'); });
-  const close = () => new Promise((resolve) => { child.on('exit', resolve); child.stdin.end(); });
+  let closed;
+  const finished = new Promise(resolve => {
+    const stop = reason => {
+      closed = {ok:false,error:{code:'E_SIDECAR_EXIT',message:String(reason)}};
+      for (const answer of pending.values()) answer(closed);
+      pending.clear();
+    };
+    child.once('error',stop);
+    child.stdin.on('error',stop);
+    child.once('close',(code,signal) => { stop(signal ?? code); resolve(code); });
+  });
+  const call = (op, args = {}) => new Promise(resolve => {
+    if (closed) return resolve(closed);
+    const n = ++id;
+    pending.set(n, resolve);
+    child.stdin.write(JSON.stringify({ id:n, op, args }) + '\n');
+  });
+  const close = () => { child.stdin.end(); return finished; };
   return { call, close, stderr, child };
 }
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
