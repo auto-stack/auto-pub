@@ -1,4 +1,19 @@
 use super::*;
+use auto_ui_runtime::ui::autodown_editor::DocInput;
+use auto_ui_runtime::ui::code_editor::core::EditorClipboard;
+// Native selection copy uses a private clipboard; never read or overwrite
+// the user's clipboard when invoking a formatting command.
+#[derive(Default)]
+struct Selection(Option<String>);
+impl EditorClipboard for Selection {
+    fn read(&mut self) -> Option<String> {
+        self.0.clone()
+    }
+    fn write(&mut self, text: &str) {
+        self.0 = Some(text.to_owned());
+    }
+}
+
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
 use auto_ui_runtime::ui::code_editor::{core::EditorButton, theme::Rgba};
 
@@ -61,6 +76,20 @@ fn type_key(app: &mut App, key: EditorKey) {
 }
 
 #[test]
+fn visual_is_the_default_and_source_is_one_switch_away() {
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::default();
+    assert!(app.writing.visual());
+    assert!(app.doc.text.is_empty());
+    app.on(Msg::SwitchEditor);
+    assert!(!app.writing.visual());
+    assert!(!app.doc.is_dirty());
+    app.on(Msg::SwitchEditor);
+    assert!(app.writing.visual());
+    assert_eq!(app.doc.revision, 0);
+}
+
+#[test]
 fn hidden_target_opens_source_and_places_the_first_cursor() {
     let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = App::default();
@@ -98,7 +127,7 @@ fn native_shift_selection_formats_only_the_focused_occurrence() {
             &mut NullClipboard,
         );
     });
-    let range = app.action_selection().expect("native selection");
+    let range = app.writing_selection().expect("native selection");
     assert_eq!(
         (range.start.line, range.start.byte, range.end.byte),
         (2, 0, 3)

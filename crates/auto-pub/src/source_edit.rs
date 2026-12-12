@@ -8,7 +8,6 @@ use std::ops::Range;
 #[derive(Default, Debug)]
 pub struct LeafMap {
     pub leaves: Vec<Vec<(Range<usize>, Range<usize>)>>,
-    pub text: Vec<String>,
     // Byte ranges in emit_document() paired with their original source.
     projection: Vec<(Range<usize>, Range<usize>)>,
 }
@@ -85,21 +84,7 @@ impl LeafMap {
                 projection.push((pos..pos + value.len(), raw));
             }
         }
-        let text = blocks
-            .iter()
-            .map(|block| {
-                block
-                    .inlines
-                    .iter()
-                    .map(|span| span.text.as_str())
-                    .collect::<String>()
-            })
-            .collect();
-        Self {
-            leaves,
-            text,
-            projection,
-        }
+        Self { leaves, projection }
     }
 
     pub fn source_range(
@@ -226,11 +211,6 @@ pub fn splice<'a>(before: &str, after: &'a str) -> (Range<usize>, &'a str) {
         .map(|(c, _)| c.len_utf8())
         .sum();
     (start..before.len() - end, &after[start..after.len() - end])
-}
-
-pub fn unique(haystack: &str, needle: &str) -> Option<usize> {
-    let first = haystack.find(needle)?;
-    (haystack.rfind(needle)? == first).then_some(first)
 }
 
 #[cfg(test)]

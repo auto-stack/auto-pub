@@ -1,13 +1,12 @@
 //! Adapter for the AutoDown editor used by the native projection. The editor
 //! emits a *projection* (e.g. no inline delimiters). Never save it as source.
 use super::*;
-use auto_ui_runtime::ui::autodown_editor::{autodown_editor, autodown_editor_dispose, DocInput};
-use auto_ui_runtime::ui::code_editor::core::{with_font_system, EditorClipboard};
+use auto_ui_runtime::ui::autodown_editor::{autodown_editor, autodown_editor_dispose};
+use auto_ui_runtime::ui::code_editor::core::with_font_system;
 #[path = "source_edit.rs"]
 mod source_edit;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
-use source_edit::{body_start, splice, unique, History, LeafMap};
-use unicode_segmentation::UnicodeSegmentation;
+use source_edit::{body_start, splice, History, LeafMap};
 
 #[derive(Default)]
 pub(super) struct Writing {
@@ -54,7 +53,7 @@ impl Writing {
         self.mount(source, self.visual);
     }
 
-    fn mount(&mut self, source: &str, visual: bool) {
+    pub(super) fn mount(&mut self, source: &str, visual: bool) {
         self.map.take();
         self.jump = None;
         self.select_to = None;
@@ -113,19 +112,6 @@ impl Writing {
 impl Drop for Writing {
     fn drop(&mut self) {
         self.release();
-    }
-}
-
-// Native selection copy uses a private clipboard; never read or overwrite
-// the user's clipboard when invoking a formatting command.
-#[derive(Default)]
-struct Selection(Option<String>);
-impl EditorClipboard for Selection {
-    fn read(&mut self) -> Option<String> {
-        self.0.clone()
-    }
-    fn write(&mut self, text: &str) {
-        self.0 = Some(text.to_owned());
     }
 }
 
@@ -287,21 +273,9 @@ impl App {
             .get_or_init(|| LeafMap::build(&self.doc.text, &self.writing.projection))
     }
 
-    // New blocks are allocated at the end of the editor arena even when
-    // Enter splits a paragraph in the middle. Its geometry carries DFS order.
     fn block_order(&self) -> Option<Vec<usize>> {
-        let rects = autodown_editor(&self.writing.key()).block_rects();
-        if rects.len() != self.leaf_map().leaves.len() {
-            return None;
-        }
-        let mut order = (0..rects.len()).collect::<Vec<_>>();
-        order.sort_by(|&a, &b| {
-            rects[a]
-                .y
-                .total_cmp(&rects[b].y)
-                .then_with(|| rects[a].x.total_cmp(&rects[b].x))
-        });
-        Some(order)
+        let order = autodown_editor(&self.writing.key()).leaf_order();
+        (order.len() == self.leaf_map().leaves.len()).then_some(order)
     }
 
     fn selected_source(&self, a: SelAnchor, b: SelAnchor) -> Option<std::ops::Range<usize>> {
@@ -316,16 +290,9 @@ impl App {
             return code_editor::code_editor_cursor(EDITOR_KEY);
         }
         let editor = autodown_editor(&self.writing.key());
-        let map = self.leaf_map();
-        let (start, end) = if let Some((a, b)) = editor.doc_selection() {
-            let range = self.selected_source(a, b)?;
-            (range.start, range.end)
-        } else {
-            let id = editor.focused_block()?;
-            let block = self.block_order()?.iter().position(|&block| block == id)?;
-            let byte = map.leaves.get(block)?.first()?.1.start;
-            (byte, byte)
-        };
+        let (a, b) = editor.text_selection()?;
+        let range = self.selected_source(a, b)?;
+        let (start, end) = (range.start, range.end);
         let (line, col) = line_col(
             &self.doc.text,
             self.doc.text.get(..start)?.encode_utf16().count(),
@@ -337,7 +304,7 @@ impl App {
         if !self.writing.visual {
             return code_editor::code_editor_selection(EDITOR_KEY);
         }
-        let (a, b) = autodown_editor(&self.writing.key()).doc_selection()?;
+        let (a, b) = autodown_editor(&self.writing.key()).text_selection()?;
         let range = self.selected_source(a, b)?;
         if range.is_empty() {
             return None;
@@ -391,56 +358,14 @@ impl App {
         let Some(block) = self.block_order().and_then(|o| o.get(ordinal).copied()) else {
             return;
         };
-        let Some(prefix) = self.leaf_map().text[ordinal].get(..byte) else {
+        let Some(r) = rects.get(block) else { return };
+        let end = self.writing.select_to.unwrap_or(byte);
+        if self.writing.composing || !editor.focus_text_range(block, byte, end) {
             return;
-        };
-        let steps = prefix.graphemes(true).count();
+        }
         self.writing.jump = None;
-        let end = self.writing.select_to.take().unwrap_or(byte);
-        let r = rects[block];
-        if editor.slash_menu_visible() {
-            return;
-        }
-        // Native hit testing owns wrapping and indentation. Move the caret to
-        // the beginning of the requested visual block, then use byte anchors.
-        with_font_system(|fs| {
-            let button = code_editor::core::EditorButton::Left;
-            let (x, y) = (r.x + 4., r.y + 5.);
-            let mut clip = NullClipboard;
-            editor.handle_input(
-                fs,
-                DocInput::ModifiersChanged(EditorModifiers::none()),
-                &mut clip,
-            );
-            editor.handle_input(fs, DocInput::MousePressed { button, x, y }, &mut clip);
-            editor.handle_input(fs, DocInput::MouseReleased { button, x, y }, &mut clip);
-            // A collapsed SelAnchor alone does not move the native editing
-            // caret. Use the control's own grapheme motion for text entry.
-            for key in
-                std::iter::once(EditorKey::Home).chain(std::iter::repeat_n(EditorKey::Right, steps))
-            {
-                editor.handle_input(
-                    fs,
-                    DocInput::KeyPressed {
-                        key,
-                        text: None,
-                        modifiers: EditorModifiers::none(),
-                    },
-                    &mut clip,
-                );
-            }
-        });
-        if editor.focused_block() != Some(block) {
-            return;
-        }
+        self.writing.select_to = None;
         editor.set_anchor_block(block as i32);
-        if byte > 0 || end != byte {
-            let pos = SelAnchor {
-                block,
-                offset: byte,
-            };
-            editor.set_doc_selection(pos, SelAnchor { block, offset: end });
-        }
         self.writing.scroll = (r.y - 48.).max(0.);
         self.age_dirty = true;
     }
@@ -481,67 +406,17 @@ impl App {
         true
     }
 
-    // A Shift+Arrow selection within one paragraph belongs to its native
-    // text buffer. Limit the copied text search to that leaf; the same phrase
-    // in a different paragraph or a hidden URL must never capture this edit.
-    fn local_selection(&self) -> Option<std::ops::Range<usize>> {
-        let editor = autodown_editor(&self.writing.key());
-        let id = editor.focused_block()?;
-        let ordinal = self.block_order()?.iter().position(|&i| i == id)?;
-        let map = self.leaf_map();
-        let mut copied = Selection::default();
-        with_font_system(|fs| {
-            editor.handle_input(
-                fs,
-                DocInput::KeyPressed {
-                    key: EditorKey::Char('c'),
-                    text: None,
-                    modifiers: EditorModifiers {
-                        control: true,
-                        ..EditorModifiers::none()
-                    },
-                },
-                &mut copied,
-            );
-            editor.handle_input(
-                fs,
-                DocInput::ModifiersChanged(EditorModifiers::none()),
-                &mut copied,
-            );
-        });
-        let selected = copied.0.filter(|s| !s.is_empty())?;
-        let from = unique(&map.text[ordinal], &selected)?;
-        let range = map.selection((ordinal, from), (ordinal, from + selected.len()))?;
-        (self.doc.text.get(range.clone())? == selected).then_some(range)
-    }
-
-    pub(super) fn action_selection(&self) -> Option<EditorRange> {
-        if !self.writing.visual
-            || autodown_editor(&self.writing.key())
-                .doc_selection()
-                .is_some()
-        {
-            return self.writing_selection();
-        }
-        let range = self.local_selection()?;
-        Some(EditorRange {
-            start: editor_position(&self.doc.text, range.start as u64)?,
-            end: editor_position(&self.doc.text, range.end as u64)?,
-        })
-    }
-
     pub(super) fn bold_selection(&mut self) {
         if !self.writing.visual || self.writing.composing {
             return;
         }
         let editor = autodown_editor(&self.writing.key());
         let body = &self.doc.text;
-        let target = match editor.doc_selection() {
+        let target = match editor.text_selection() {
             Some((a, b)) if a.block == b.block => self
                 .selected_source(a, b)
                 .filter(|r| self.leaf_map().visible_match(r.clone()).is_some()),
-            Some(_) => None,
-            None => self.local_selection(),
+            _ => None,
         };
         let Some(range) = target.filter(|r| {
             body.get(r.clone())

@@ -7,6 +7,7 @@ import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AUTODOWN = process.env.AUTOPUB_AUTODOWN ?? path.resolve(HERE, '../../auto-down/autodown/prototypes/publishing');
@@ -229,9 +230,21 @@ export class SessionHost {
     if (!session) return { closed: true, already: true, engine: this.engine };
     this.engine = null;
     this.autoIdentityInfo = null;
-    await session.close();
+    // On Windows the cancelled ACE process may briefly retain its template
+    // directory. Retry the previous session's own idempotent cleanup only.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await session.close();
+        break;
+      } catch (error) {
+        if (process.platform !== 'win32' || attempt >= 4 ||
+            !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error;
+        await delay(40 * 2 ** attempt);
+      }
+    }
     let released = true;
-    try { await access(session.root); released = false; } catch { /* 已删除 */ }
+    try { await access(session.root); released = false; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
     return { closed: true, root: session.root, released };
   }
 
@@ -274,7 +287,7 @@ export async function serveStdio(host = new SessionHost(), io = process) {
       await handle(next);
     }
   }
-  await host.close().catch(() => {});
+  await host.close();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

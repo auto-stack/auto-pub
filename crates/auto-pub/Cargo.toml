@@ -39,7 +39,6 @@ age-probe = ["ui-age"]
 [dependencies]
 autodown-core = { path = "../../../auto-down/autodown/packages/engine/rust" }
 regex = "1"
-unicode-segmentation = "1"
 auto-ui-runtime = { path = "../../../auto-ui/crates/auto-ui-runtime", features = ["autodown"] }
 auto-host-runtime = { path = "../../../auto-lang/crates/auto-host-runtime" }
 serde = { version = "1", features = ["derive"] }

@@ -233,10 +233,14 @@ fn stage_visual(ctx: &Ctx) {
         return ctx.abort("native blocks not laid out");
     }
     let (hwnd, scale) = get(&ctx.shared, |s| (s.hwnd.unwrap(), s.dpi as f32 / 96.));
-    let x = editor_x(&ctx.shared) + editor_w(&ctx.shared) / 2.;
+    // AGE's mouse press consumes the last CursorMoved position. Post that
+    // position to this window without touching the user's physical cursor.
+    let x = editor_x(&ctx.shared) + 30.;
     wininput::post_set_focus(hwnd);
-    for y in [210., 235., 185.] {
-        wininput::post_click(hwnd, (x * scale) as i32, (y * scale) as i32);
+    for y in [190., 235., 185.] {
+        let (px, py) = ((x * scale) as i32, (y * scale) as i32);
+        if wininput::post_mouse_move(hwnd, px, py).is_err() { return ctx.abort("pointer move") }
+        wininput::post_click(hwnd, px, py);
         if wait(&ctx.shared, |s| s.state["visual"]["focus"].is_number(), 260) { break; }
     }
     if !get(&ctx.shared, |s| s.state["visual"]["focus"].is_number()) { return ctx.abort("focus") }
@@ -263,11 +267,22 @@ fn stage_visual(ctx: &Ctx) {
     ctx.command(Cmd::Save);
     if !wait(&ctx.shared, |s| s.state["dirty"] == false, 750) { return ctx.abort("save") }
     if std::fs::read_to_string(&path).ok().as_ref() != Some(&changed) { return ctx.abort("disk bytes") }
+    if !wait(&ctx.shared, |s| s.events.iter().any(|e| e["kind"] == "session.opened"), 1200) {
+        return ctx.abort("initial publication session");
+    }
+    let opens = count(&ctx.shared, "session.opened");
+    let closes = count(&ctx.shared, "session.closed");
     ctx.command(Cmd::Open(path));
     // Reopening keeps the current source mode, regardless of the startup default.
     ctx.command(Cmd::SwitchEditor);
-    let pass = wait(&ctx.shared, |s| s.editor_text == changed && s.state["visual"]["blocks"] == 3, 750);
-    ctx.log("visual.roundtrip",json!({"pass":pass,"backend":active_backend_name(),"scale":scale}));
+    let pass = wait(&ctx.shared, |s| {
+        s.editor_text == changed && s.state["visual"]["blocks"] == 3
+            && !s.events.iter().any(|e| e["kind"] == "session.failed")
+            && s.events.iter().filter(|e| e["kind"] == "session.opened").count() > opens
+            && s.events.iter().filter(|e| e["kind"] == "session.closed" && e["data"]["released"] == true).count() > closes
+    }, 1800);
+    if !pass { return ctx.abort("session cleanup or reopen") }
+    ctx.log("visual.roundtrip",json!({"pass":pass,"backend":active_backend_name(),"scale":scale,"startsVisual":starts_visual}));
     ctx.command(Cmd::Exit);
 }
 

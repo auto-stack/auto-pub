@@ -911,7 +911,7 @@ impl App {
     fn jump_to_page(&mut self) {
         let Some((line, col, _)) = self.writing_cursor() else { return };
         let offset = utf16_of(&self.doc.text, line, col);
-        let selection = self.action_selection();
+        let selection = self.writing_selection();
         let Some(index) = self.linked_block(selection, line, col)
             .filter(|_| selection.is_none() || self.preview.display_is_current()) else { return };
         self.set_selected(index);
@@ -2189,7 +2189,9 @@ impl Default for App {
             shared: Arc::clone(SHARED.get_or_init(Default::default)),
             commands: Arc::clone(COMMANDS.get_or_init(Default::default)),
         };
-        if let Some(path) = flag("--file", &std::env::args().collect::<Vec<_>>()) {
+        let args = std::env::args().collect::<Vec<_>>();
+        app.writing.mount(&app.doc.text, !args.iter().any(|arg| arg == "--source"));
+        if let Some(path) = flag("--file", &args) {
             app.load_document(Path::new(&path));
         }
         app
