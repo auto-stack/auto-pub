@@ -1,0 +1,35 @@
+---
+title: 从两点看一条线
+author: 林舟
+abstract: 用一幅小图、一行代码和一个公式，记录两点之间的关系。
+lang: zh-CN
+private: DO_NOT_PACKAGE_METADATA
+---
+
+# 观察 ^start
+
+从左向右，==两个点=={fg=blue bg=yellow}之间有一条**直线**。[^line]
+
+![两点连线](diagram.svg)
+
+- 固定第一个点
+- 移动第二个点
+
+## 实验
+
+令 $x^2$ 为样例。参看[说明](https://example.org/guide)与[开头](#start)。[^line]
+
+%{
+x + 1
+}%
+
+```javascript
+const label = "<标题> & </code><script>no()</script>";
+const sample = "0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz";
+```
+
+## 实验
+
+对照上一次的结果。
+
+[^line]: 图中坐标仅供演示。

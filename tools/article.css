@@ -1,0 +1,48 @@
+* { box-sizing: border-box }
+html { color: #202f38; background: #fff; font: var(--size)/1.85 system-ui, "Microsoft YaHei", sans-serif; overflow-wrap: anywhere }
+body, figure { margin: 0 }
+main { width: min(calc(100% - 2.5rem), var(--measure)); margin: 0 auto; padding: clamp(2rem, 7vw, 6rem) 0 }
+article, nav { min-width: 0 }
+header { margin-bottom: 2.6rem }
+h1,h2,h3,h4,h5,h6 { line-height: 1.4; margin: 1.8em 0 .6em; text-wrap: balance }
+header h1 { font-size: clamp(1.85rem, 5vw, 2.75rem); margin: 0 }
+.byline { color: #586675; font-size: .9rem; margin-top: .85rem }
+.summary { font-size: 1.07em; margin-bottom: 0 }
+a { color: var(--accent); text-underline-offset: .22em }
+a:hover { text-decoration-thickness: .13em }
+a:focus-visible { outline: .14em solid currentColor; outline-offset: .15em }
+blockquote, aside { padding: .4em 1.25em; margin: 1em 0; border-left: .2em solid var(--accent); background: #f5f8f9 }
+img { display: block; max-width: 100%; height: auto; margin: 1.5em auto }
+ol,ul { padding-left: 1.55em }
+li p { margin: .2em 0 }
+li input + p { display: inline }
+hr, [role=doc-endnotes] { margin-top: 3rem; border: 0; border-top: 1px solid #d4dbde }
+[role=doc-endnotes] { font-size: .89rem }
+[role=doc-endnotes] h2 { font-size: 1rem }
+[role=doc-backlink], sup a { text-decoration: none }
+code { font: .9em/1.65 Consolas, monospace }
+pre, .formula, math[display=block] { max-width: 100%; overflow-x: auto }
+pre { margin: 0; padding: 1.1em 1.35em; background: #162932; color: #effbfc }
+figure { border-radius: .45em; overflow: hidden; margin-block: 1.8em }
+figcaption { padding: .42em 1.5em; background: #25414e; color: #ddf1f6; font: .8rem/1.65 monospace }
+.classic { background: #fffcf5; color: #342e27; font-family: Georgia, "Songti SC", SimSun, serif }
+.classic header { text-align: center; border-bottom: 1px solid #daceb8; padding-bottom: 1.75rem }
+.classic header::before { content: ""; display: block; width: 2.3rem; border-top: .2rem solid var(--accent); margin: 0 auto 1.4rem }
+.modern .cover { color: white; background: radial-gradient(circle at 94% 8%, #ffffff24 0 16%, transparent 16.3% 25%, #ffffff19 25.3% 37%, transparent 37.3%), linear-gradient(120deg, #13232b, var(--accent)); border-radius: 1.1rem; padding: clamp(1.4rem,5vw,3.2rem) }
+.cover .byline { color: #f2f5f7 }
+.modern article > :is(h1,h2) { border-left: .16em solid var(--accent); padding-left: .5em }
+.technical main:has(nav) { width: min(calc(100% - 2.5rem), var(--measure) + 15rem); display: grid; grid-template-columns: 12rem minmax(0,1fr); gap: 3rem }
+.technical header { padding-bottom: 1.25rem; border-bottom: 3px solid var(--accent) }
+nav { align-self: start; border-left: 1px solid #d1dde0; padding-left: 1rem; font-size: .88rem }
+nav a { display: block; text-decoration: none; padding-top: .4rem }
+nav a:not([data-level="1"]) { padding-left: 1rem }
+.hash { margin-left: .4em; font-weight: normal; text-decoration: none; font-size: .75em }
+@media (min-width: 901px) { nav { position: sticky; top: 2rem; max-height: 80vh; overflow-y: auto } }
+@media (max-width: 900px) { .technical main:has(nav) { display: block; width: min(calc(100% - 2.5rem), var(--measure)) } nav { margin-bottom: 1.6rem } }
+.fg-red { color: #B42335 }
+.fg-green { color: #086B4C }
+.fg-blue { color: #174CA2 }
+:is(.fg-red,.fg-green,.fg-blue) a { color: inherit }
+.bg-yellow { background: #FFEE99 }
+.bg-pink { background: #FFD5E1 }
+.bg-blue { background: #CFE8FF }
