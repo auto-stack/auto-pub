@@ -8,6 +8,8 @@ use std::ops::Range;
 #[derive(Default, Debug)]
 pub struct LeafMap {
     pub leaves: Vec<Vec<(Range<usize>, Range<usize>)>>,
+    // Byte ranges in emit_document() paired with their original source.
+    projection: Vec<(Range<usize>, Range<usize>)>,
 }
 
 fn collect<'a>(nodes: &'a [BlockNode], leaves: &mut Vec<&'a BlockNode>) {
@@ -23,15 +25,43 @@ fn collect<'a>(nodes: &'a [BlockNode], leaves: &mut Vec<&'a BlockNode>) {
     }
 }
 
+// Only trust occurrences fixed by both alignments. The same word can occur
+// in two different list items or in a URL as well as its label.
+fn align(text: &str, start: usize, parts: &[(usize, usize, &str)]) -> Vec<Option<usize>> {
+    let mut cursor = start;
+    let mut result: Vec<_> = parts
+        .iter()
+        .map(|&(_, _, value)| {
+            let from = cursor + text[cursor..].find(value)?;
+            cursor = from + value.len();
+            Some(from)
+        })
+        .collect();
+    let mut right = text.len();
+    for (&(_, _, value), slot) in parts.iter().zip(&mut result).rev() {
+        if slot.is_none() {
+            continue;
+        }
+        let Some(pos) = text[start..right].rfind(value) else {
+            *slot = None;
+            continue;
+        };
+        right = start + pos;
+        if Some(right) != *slot {
+            *slot = None;
+        }
+    }
+    result
+}
+
 impl LeafMap {
-    pub fn build(source: &str) -> Self {
+    pub fn build(source: &str, shown: &str) -> Self {
         let start = body_start(source);
         let root = autodown_core::markdown_parser::parse_blocks(&source[start..], true);
         let mut blocks = Vec::new();
         collect(&root.children, &mut blocks);
         let mut leaves = vec![Vec::new(); blocks.len()];
-        let mut forward = start;
-        let mut spans = Vec::new();
+        let mut parts = Vec::new();
         for (index, block) in blocks.iter().enumerate() {
             let mut byte = 0;
             for inline in &block.inlines {
@@ -39,28 +69,79 @@ impl LeafMap {
                 if value.is_empty() {
                     continue;
                 }
-                if let Some(pos) = source[forward..].find(value) {
-                    let from = forward + pos;
-                    forward = from + value.len();
-                    spans.push((index, byte, value, from));
-                }
+                parts.push((index, byte, value));
                 byte += value.len();
             }
         }
-        let mut right = source.len();
-        for (index, byte, value, from) in spans.into_iter().rev() {
-            let Some(pos) = source[start..right].rfind(value) else {
-                continue;
-            };
-            right = start + pos;
-            if right == from {
-                leaves[index].push((byte..byte + value.len(), from..from + value.len()));
+        let mut projection = Vec::new();
+        let original = align(source, start, &parts);
+        let visible = align(shown, 0, &parts);
+        for (((index, byte, value), from), pos) in parts.into_iter().zip(original).zip(visible) {
+            let Some(from) = from else { continue };
+            let raw = from..from + value.len();
+            leaves[index].push((byte..byte + value.len(), raw.clone()));
+            if let Some(pos) = pos {
+                projection.push((pos..pos + value.len(), raw));
             }
         }
-        for row in &mut leaves {
-            row.reverse();
+        Self { leaves, projection }
+    }
+
+    pub fn source_range(
+        &self,
+        source: &str,
+        shown: &str,
+        range: Range<usize>,
+    ) -> Option<Range<usize>> {
+        let selected = shown.get(range.clone())?;
+        let start = body_start(source);
+        if source[start..].trim_end_matches('\n') == shown {
+            return Some(start + range.start..start + range.end);
         }
-        Self { leaves }
+        let mut answer = None;
+        for (view, raw) in &self.projection {
+            if view.start <= range.start && range.end <= view.end {
+                let at = raw.start + range.start - view.start;
+                // A caret between two differently marked spans has no affinity.
+                if answer.is_some_and(|prev| prev != at) {
+                    return None;
+                }
+                answer = Some(at);
+            }
+        }
+        let from = answer?;
+        let target = from..from + selected.len();
+        (source.get(target.clone())? == selected).then_some(target)
+    }
+
+    pub fn selection(&self, a: (usize, usize), b: (usize, usize)) -> Option<Range<usize>> {
+        let ((i, lo), (j, hi)) = (a.min(b), a.max(b));
+        let start = self.position(i, lo)?;
+        if a == b {
+            return Some(start..start);
+        }
+        // A selection ending before an opening/closing delimiter must not
+        // accidentally include the delimiter or the following link target.
+        let end = self
+            .leaves
+            .get(j)?
+            .iter()
+            .find(|(view, _)| view.end == hi)
+            .map(|(_, raw)| raw.end)
+            .or_else(|| self.position(j, hi))?;
+        Some(start..end)
+    }
+
+    pub fn visible_match(&self, range: Range<usize>) -> Option<(usize, usize, usize)> {
+        for (index, spans) in self.leaves.iter().enumerate() {
+            for (view, raw) in spans {
+                if raw.start <= range.start && range.end <= raw.end {
+                    let lo = view.start + range.start - raw.start;
+                    return Some((index, lo, lo + range.len()));
+                }
+            }
+        }
+        None
     }
 
     pub fn position(&self, block: usize, byte: usize) -> Option<usize> {
@@ -82,7 +163,13 @@ impl LeafMap {
                 if raw.contains(&byte) || raw.end == byte {
                     return Some((index, view.start + byte - raw.start));
                 }
-                if byte < raw.start && !source.get(byte..raw.start)?.contains('\n') {
+                if byte < raw.start
+                    && view.start == 0
+                    && source
+                        .get(byte..raw.start)?
+                        .chars()
+                        .all(|ch| matches!(ch, '#' | ' ' | '\t' | '>' | '-' | '*' | '+'))
+                {
                     return Some((index, view.start));
                 }
             }
@@ -131,53 +218,9 @@ pub fn unique(haystack: &str, needle: &str) -> Option<usize> {
     (haystack.rfind(needle)? == first).then_some(first)
 }
 
-// Exact projection is the common case. Otherwise only accept contiguous,
-// uniquely identifiable text. Never replace a span across hidden markup.
-pub fn source_range(source: &str, shown: &str, range: Range<usize>) -> Option<Range<usize>> {
-    let selected = shown.get(range.clone())?;
-    // The widget may be empty even though the source contains a non-editable node.
-    if shown.is_empty() && !source.trim_end_matches('\n').is_empty() {
-        return None;
-    }
-    if source.trim_end_matches('\n') == shown {
-        return Some(range);
-    }
-    let line = shown[..range.start].rfind('\n').map_or(0, |n| n + 1);
-    let stop = shown[range.end..]
-        .find('\n')
-        .map_or(shown.len(), |n| range.end + n);
-    let area = &shown[line..stop];
-    if !area.is_empty() {
-        if let (Some(pos), Some(_)) = (unique(source, area), unique(shown, area)) {
-            let start = pos + range.start - line;
-            return Some(start..start + selected.len());
-        }
-    }
-    let left = &shown[line..range.start];
-    let right = &shown[range.end..stop];
-    // Find context on either side without consuming markup such as ** or
-    // a link destination. If both sides match different locations, refuse.
-    let mut answer = None;
-    for (snippet, offset) in [
-        (&shown[line..range.end], left.len()),
-        (&shown[range.start..stop], 0),
-    ] {
-        if snippet.is_empty()
-            || (left.is_empty() && right.is_empty())
-            || unique(shown, snippet).is_none()
-        {
-            continue;
-        }
-        let Some(pos) = unique(source, snippet) else {
-            continue;
-        };
-        let start = pos + offset;
-        if answer.is_some_and(|old| old != start) {
-            return None;
-        }
-        answer = Some(start);
-    }
-    answer.map(|start| start..start + selected.len())
+#[cfg(test)]
+fn source_range(source: &str, shown: &str, range: Range<usize>) -> Option<Range<usize>> {
+    LeafMap::build(source, shown).source_range(source, shown, range)
 }
 
 #[derive(Default)]
@@ -243,7 +286,7 @@ mod tests {
     #[test]
     fn real_autodown_positions_keep_utf8_and_hidden_prefixes_distinct() {
         let source = "---\ntitle: 标题\n---\n\n# 标题 ^intro\n\n段落🙂甲。\n\n- 列表\n- 列表\n";
-        let map = LeafMap::build(source);
+        let map = LeafMap::build(source, &source[body_start(source)..]);
         assert_eq!(map.leaves.len(), 4);
         assert_eq!(map.locate(source, source.find('#').unwrap()), Some((0, 0)));
         let byte = source.find('甲').unwrap();
@@ -269,7 +312,8 @@ mod tests {
 
     #[test]
     fn hidden_or_ambiguous_text_is_not_replaced() {
-        assert_eq!(source_range("**甲**\n\n甲", "甲\n\n甲", 0..3), None);
+        assert_eq!(source_range("**甲**\n\n甲", "甲\n\n甲", 0..3), Some(2..5));
+        assert_eq!(source_range("**甲**\n\n甲", "甲\n\n甲", 5..8), Some(9..12));
         assert_eq!(
             source_range("[链接](local) 在这里", "链接 在这里", 0..10),
             None
@@ -277,6 +321,30 @@ mod tests {
         assert_eq!(source_range("<!-- private -->", "", 0..0), None);
         assert_eq!(source_range("**重点**", "重点", 0..6), Some(2..8));
         assert_eq!(source_range("🙂", "🙂", 1..2), None);
+    }
+
+    #[test]
+    fn never_use_a_hidden_destination_as_visible_context() {
+        let source = "[ab](abc)**c**";
+        let map = LeafMap::build(source, "abc");
+        assert_eq!(map.source_range(source, "abc", 0..3), None);
+        assert_eq!(map.locate(source, source.find("abc").unwrap()), None);
+        assert_eq!(map.visible_match(5..8), None);
+        let source = "[点此](方法)\n\n方法";
+        let map = LeafMap::build(source, "点此\n\n方法");
+        assert_eq!(map.source_range(source, "点此\n\n方法", 8..14), None);
+    }
+
+    #[test]
+    fn selection_and_insertion_respect_adjacent_mark_boundaries() {
+        let source = "**甲🙂**乙";
+        let shown = "甲🙂乙";
+        let map = LeafMap::build(source, shown);
+        assert_eq!(map.selection((0, 7), (0, 0)), Some(2..9));
+        assert_eq!(map.selection((0, 7), (0, 10)), Some(11..14));
+        assert_eq!(map.visible_match(2..9), Some((0, 0, 7)));
+        assert_eq!(map.source_range(source, shown, 7..7), None);
+        assert_eq!(map.source_range(source, shown, 3..3), Some(5..5));
     }
 
     #[test]

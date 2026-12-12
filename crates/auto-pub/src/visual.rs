@@ -6,7 +6,7 @@ use auto_ui_runtime::ui::code_editor::core::{with_font_system, EditorClipboard};
 #[path = "source_edit.rs"]
 mod source_edit;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
-use source_edit::{body_start, source_range, splice, unique, History, LeafMap};
+use source_edit::{body_start, splice, unique, History, LeafMap};
 
 #[derive(Default)]
 pub(super) struct Writing {
@@ -78,9 +78,13 @@ impl Writing {
             return Ok(None);
         }
         let (old, inserted) = splice(&self.projection, &current);
-        let target = source_range(&source[self.body..], &self.projection, old).ok_or(())?;
+        let target = self
+            .map
+            .get_or_init(|| LeafMap::build(source, &self.projection))
+            .source_range(source, &self.projection, old)
+            .ok_or(())?;
         let mut updated = source.to_owned();
-        updated.replace_range(self.body + target.start..self.body + target.end, inserted);
+        updated.replace_range(target, inserted);
         self.projection = current;
         Ok(Some(updated))
     }
@@ -113,14 +117,94 @@ mod tests {
     use auto_ui_runtime::ui::autodown_editor::SelAnchor;
     use auto_ui_runtime::ui::code_editor::{core::EditorButton, theme::Rgba};
 
+    // All App instances use the same native source editor registry key.
+    static EDITOR: Mutex<()> = Mutex::new(());
+
+    fn open_visual(app: &mut App) {
+        app.push_editor_text();
+        if !app.writing.visual {
+            app.on(Msg::SwitchEditor);
+        }
+        assert!(app.writing.visual);
+    }
+
+    fn focus_block(app: &mut App, block: usize) {
+        let editor = autodown_editor(&app.writing.key());
+        with_font_system(|fs| {
+            editor.render_frame(
+                fs,
+                460.,
+                Rgba {
+                    r: 0.,
+                    g: 0.,
+                    b: 0.,
+                    a: 1.,
+                },
+                None,
+            );
+            let rect = editor.block_rects()[block];
+            let (x, y, button) = (rect.x + 1., rect.y + 4., EditorButton::Left);
+            editor.handle_input(
+                fs,
+                DocInput::MousePressed { button, x, y },
+                &mut NullClipboard,
+            );
+            editor.handle_input(
+                fs,
+                DocInput::MouseReleased { button, x, y },
+                &mut NullClipboard,
+            );
+            assert_eq!(editor.focused_block(), Some(block));
+        });
+    }
+
+    fn type_key(app: &mut App, key: EditorKey) {
+        let epoch = app.writing.epoch;
+        let editor = autodown_editor(&app.writing.key());
+        let out = with_font_system(|fs| {
+            editor.handle_input(
+                fs,
+                DocInput::KeyPressed {
+                    key,
+                    text: None,
+                    modifiers: EditorModifiers::none(),
+                },
+                &mut NullClipboard,
+            )
+        });
+        if out.text_changed {
+            app.on(Msg::EditorChanged(epoch));
+        }
+        assert!(app.writing.visual);
+    }
+
+    #[test]
+    fn new_manuscript_uses_native_heading_and_list_rules() {
+        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = App::default();
+        app.doc = DocumentState::new_untitled();
+        open_visual(&mut app);
+        focus_block(&mut app, 0);
+        for ch in "# 研究🙂方法".chars() {
+            type_key(&mut app, EditorKey::Char(ch));
+        }
+        type_key(&mut app, EditorKey::Enter);
+        for ch in "- 步骤".chars() {
+            type_key(&mut app, EditorKey::Char(ch));
+        }
+        assert_eq!(app.doc.text, "# 研究🙂方法\n\n- 步骤");
+        assert_eq!(app.editor_text, app.doc.text);
+        assert!(app.doc.is_dirty());
+    }
+
     // Real editor core, input and frame, without an OS window or publication process.
     #[test]
     fn native_ime_paste_and_selection() {
+        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = App::default();
         let initial = "# 标题\n\n方法\n\n- 第一项\n";
         app.doc.set_text(initial);
-        app.push_editor_text();
-        app.on(Msg::SwitchEditor);
+        open_visual(&mut app);
         let epoch = app.writing.epoch;
         let editor = autodown_editor(&app.writing.key());
         let mut clip = Selection::default();
@@ -229,21 +313,46 @@ mod tests {
 
     #[test]
     fn mode_switch_preserves_extensions_and_rejects_old_updates() {
+        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
         let source =
             include_str!("../../../tests/fixtures/editor-roundtrip.ad").replace("\r\n", "\n");
         let mut app = App::default();
-        app.doc.set_text(&source);
-        app.push_editor_text();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("roundtrip.ad");
+        let disk = source.replace('\n', "\r\n");
+        std::fs::write(&path, &disk).unwrap();
+        app.doc = DocumentState::open(&path).unwrap();
+        open_visual(&mut app);
         let rev = app.doc.revision;
         for _ in 0..3 {
-            app.on(Msg::SwitchEditor);
             assert!(app.writing.visual());
             app.on(Msg::SwitchEditor);
             assert!(!app.writing.visual());
             assert_eq!(app.doc.revision, rev);
             assert_eq!(app.editor_text, source);
+            assert!(!app.doc.is_dirty());
+            assert_eq!(std::fs::read(&path).unwrap(), disk.as_bytes());
+            app.on(Msg::SwitchEditor);
         }
+        focus_block(&mut app, 1);
+        type_key(&mut app, EditorKey::Home);
+        type_key(&mut app, EditorKey::Char('新'));
+        let edited = source.replace("可编辑段落。", "新可编辑段落。");
+        assert_eq!(app.doc.text, edited);
         app.on(Msg::SwitchEditor);
+        app.history_step(false);
+        assert_eq!(app.doc.text, source);
+        assert!(!app.doc.is_dirty());
+        app.history_step(true);
+        assert_eq!(app.doc.text, edited);
+        assert!(matches!(app.doc.save(), SaveResult::Saved(_)));
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            edited.replace('\n', "\r\n").as_bytes()
+        );
+        app.doc = DocumentState::open(&path).unwrap();
+        assert_eq!(app.doc.text, edited);
+        open_visual(&mut app);
         let stale = app.writing.epoch;
         app.doc.set_text("另稿");
         app.push_editor_text();
@@ -383,7 +492,7 @@ impl App {
     fn leaf_map(&self) -> &LeafMap {
         self.writing
             .map
-            .get_or_init(|| LeafMap::build(&self.doc.text))
+            .get_or_init(|| LeafMap::build(&self.doc.text, &self.writing.projection))
     }
 
     pub(super) fn writing_cursor(&self) -> Option<(usize, usize, usize)> {
@@ -393,9 +502,8 @@ impl App {
         let editor = autodown_editor(&self.writing.key());
         let map = self.leaf_map();
         let (start, end) = if let Some((a, b)) = editor.doc_selection() {
-            let a = map.position(a.block, a.offset)?;
-            let b = map.position(b.block, b.offset)?;
-            (a.min(b), a.max(b))
+            let range = map.selection((a.block, a.offset), (b.block, b.offset))?;
+            (range.start, range.end)
         } else {
             let block = editor.focused_block()?;
             let byte = map.leaves.get(block)?.first()?.1.start;
@@ -414,14 +522,13 @@ impl App {
         }
         let (a, b) = autodown_editor(&self.writing.key()).doc_selection()?;
         let map = self.leaf_map();
-        let a = map.position(a.block, a.offset)?;
-        let b = map.position(b.block, b.offset)?;
-        if a == b {
+        let range = map.selection((a.block, a.offset), (b.block, b.offset))?;
+        if range.is_empty() {
             return None;
         }
         Some(EditorRange {
-            start: editor_position(&self.doc.text, a.min(b) as u64)?,
-            end: editor_position(&self.doc.text, a.max(b) as u64)?,
+            start: editor_position(&self.doc.text, range.start as u64)?,
+            end: editor_position(&self.doc.text, range.end as u64)?,
         })
     }
 
@@ -527,20 +634,16 @@ impl App {
             .filter(|(q, _)| q == &self.query)
             .map_or(self.writing.body, |(_, pos)| *pos);
         let source = &self.doc.text;
-        let Some(found) = re
-            .find_at(source, start)
-            .or_else(|| re.find_at(source, self.writing.body))
-        else {
-            return false;
-        };
-        if found.is_empty() {
-            return false;
-        }
         let map = self.leaf_map();
-        let Some((i, lo)) = map.locate(source, found.start()) else {
-            return false;
+        let matches = || {
+            re.find_iter(source)
+                .filter(|m| !m.is_empty() && m.start() >= self.writing.body)
+                .filter_map(|m| Some((m, map.visible_match(m.range())?)))
         };
-        let Some((j, hi)) = map.locate(source, found.end()) else {
+        let Some((found, (i, lo, hi))) = matches()
+            .find(|(m, _)| m.start() >= start)
+            .or_else(|| matches().next())
+        else {
             return false;
         };
         self.writing.last_find = Some((self.query.clone(), found.end()));
@@ -552,7 +655,7 @@ impl App {
                 offset: lo,
             },
             SelAnchor {
-                block: j,
+                block: i,
                 offset: hi,
             },
         );
@@ -595,17 +698,15 @@ impl App {
             );
             return;
         };
-        let body = &self.doc.text[self.writing.body..];
+        let body = &self.doc.text;
         let target = if let Some((a, b)) = editor.doc_selection() {
             let map = self.leaf_map();
-            map.position(a.block, a.offset)
-                .zip(map.position(b.block, b.offset))
+            map.selection((a.block, a.offset), (b.block, b.offset))
                 .filter(|_| a.block == b.block)
-                .map(|(a, b)| a.min(b) - self.writing.body..a.max(b) - self.writing.body)
                 .filter(|range| body.get(range.clone()) == Some(selected.as_str()))
         } else {
             unique(&self.writing.projection, &selected).and_then(|start| {
-                source_range(
+                self.leaf_map().source_range(
                     body,
                     &self.writing.projection,
                     start..start + selected.len(),
@@ -621,14 +722,10 @@ impl App {
             return;
         };
         let mut text = self.doc.text.clone();
-        let offset = self.writing.body;
         if body[..range.start].ends_with("**") && body[range.end..].starts_with("**") {
-            text.replace_range(offset + range.start - 2..offset + range.end + 2, &selected);
+            text.replace_range(range.start - 2..range.end + 2, &selected);
         } else {
-            text.replace_range(
-                offset + range.start..offset + range.end,
-                &format!("**{selected}**"),
-            );
+            text.replace_range(range, &format!("**{selected}**"));
         }
         self.apply_writing(text);
         self.writing.mount(&self.doc.text, true);
