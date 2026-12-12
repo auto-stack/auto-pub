@@ -128,7 +128,7 @@ pub enum PreviewEvent {
 #[derive(Debug)]
 enum Pending {
     Open,
-    Edit,
+    Edit { text: String },
     State,
     Page { revision: u64, number: u32 },
     Pdf { revision: u64 },
@@ -155,6 +155,9 @@ pub struct PreviewModel {
     pub pages: HashMap<(u64, u32), Page>,
     /// 待提交的源稿（合并相邻编辑）。
     pending_text: Option<String>,
+    // Keep the old PDF unavailable until the newest local edit is accepted.
+    // A failed submission must not become exportable on a later state poll.
+    awaiting_edit: Option<u64>,
     edited_at: Option<Instant>,
     last_poll: Option<Instant>,
     pending: HashMap<u64, Pending>,
@@ -189,6 +192,7 @@ impl Default for PreviewModel {
             display: None,
             pages: HashMap::new(),
             pending_text: None,
+            awaiting_edit: None,
             edited_at: None,
             last_poll: None,
             pending: HashMap::new(),
@@ -245,6 +249,7 @@ impl PreviewModel {
         self.pages.clear();
         self.revision_texts.clear();
         self.pending_text = None;
+        self.awaiting_edit = None;
         self.edited_at = None;
         self.revision = 0;
         self.status = Status::Pending;
@@ -305,8 +310,8 @@ impl PreviewModel {
                     "edit",
                     json!({ "source": text, "filename": self.filename, "template": self.template, "params": self.params }),
                 );
-                self.pending.insert(id, Pending::Edit);
-                self.revision_texts.insert(self.revision + 1, text);
+                self.pending.insert(id, Pending::Edit { text });
+                self.awaiting_edit = Some(id);
                 self.pending_text = None;
                 self.edited_at = None;
                 self.status = Status::Pending;
@@ -347,8 +352,14 @@ impl PreviewModel {
                     self.last_poll = None;
                     events.push(PreviewEvent::Opened);
                 }
-                (Pending::Edit, Ok(result)) => {
-                    self.revision = u64::try_from(result["revision"].as_i64().unwrap_or(0)).unwrap_or(0);
+                (Pending::Edit { text }, Ok(result)) => {
+                    let Some(revision) = result["revision"].as_u64() else { continue };
+                    self.revision_texts.insert(revision, text);
+                    if self.awaiting_edit != Some(reply.id) {
+                        continue;
+                    }
+                    self.awaiting_edit = None;
+                    self.revision = revision;
                     self.status = Status::Pending;
                     self.last_poll = None;
                 }
@@ -367,7 +378,7 @@ impl PreviewModel {
                     }
                 }
                 (Pending::Pdf { revision }, Ok(result)) => {
-                    if self.display.as_ref().map(|d| d.revision) == Some(revision) && self.status.exportable() {
+                    if self.display_is_current() && self.revision == revision {
                         use base64::Engine as _;
                         let pdf = base64::engine::general_purpose::STANDARD.decode(result["pdf"].as_str().unwrap_or("")).unwrap_or_default();
                         events.push(PreviewEvent::Pdf {
@@ -389,7 +400,7 @@ impl PreviewModel {
                 (kind, Err(error)) => {
                     let op = match kind {
                         Pending::Open => "open",
-                        Pending::Edit => "edit",
+                        Pending::Edit { .. } => "edit",
                         Pending::State => "state",
                         Pending::Page { .. } => "page",
                         Pending::Pdf { .. } => "pdf",
@@ -415,7 +426,11 @@ impl PreviewModel {
     }
 
     fn apply_state(&mut self, state: &serde_json::Value) {
-        self.revision = u64::try_from(state["revision"].as_i64().unwrap_or(0)).unwrap_or(0);
+        let Some(revision) = state["revision"].as_u64() else { return };
+        if revision < self.revision {
+            return;
+        }
+        self.revision = revision;
         self.status = serde_json::from_value(state["status"].clone()).unwrap_or(Status::Idle);
         self.diagnostics = serde_json::from_value(state["diagnostics"].clone()).unwrap_or_default();
         if let Some(engine) = state["engine"].as_str() {
@@ -490,7 +505,8 @@ impl PreviewModel {
 
     /// 当前显示是否就是当前请求版本（否则展示的是旧版本）。
     pub fn display_is_current(&self) -> bool {
-        self.display.as_ref().map(|d| d.revision) == Some(self.revision) && self.status.exportable()
+        self.pending_text.is_none() && self.awaiting_edit.is_none()
+            && self.display.as_ref().map(|d| d.revision) == Some(self.revision) && self.status.exportable()
     }
 
     /// 请求当前显示版本的 PDF；结果以 `PreviewEvent::Pdf` 返回。
@@ -512,6 +528,7 @@ impl PreviewModel {
         }
         self.pending_text = None;
         self.edited_at = None;
+        self.awaiting_edit = None;
         self.pages.clear();
         self.requested.clear();
         self.display = None;
@@ -620,6 +637,33 @@ mod tests {
         model.apply_state(&state(2, "pending", 1, 4));
         assert!(!model.display_is_current());
         assert!(!model.request_pdf());
+    }
+
+    #[test]
+    fn local_edit_blocks_old_pdf_before_debounce_and_until_acknowledged() {
+        use crate::session::Reply;
+        let mut model = PreviewModel::default();
+        model.apply_state(&state(1, "success", 1, 4));
+        let pdf = model.test_enqueue(Pending::Pdf { revision: 1 });
+        model.edit("修订🙂");
+        assert!(!model.display_is_current());
+        assert!(model.on_reply(vec![Reply { id: pdf, result: Ok(json!({"pdf":"b2xk"})) }]).is_empty());
+        let text = model.pending_text.take().unwrap();
+        let first = model.test_enqueue(Pending::Edit { text });
+        let last = model.test_enqueue(Pending::Edit { text: "新稿".into() });
+        model.awaiting_edit = Some(last);
+        model.apply_state(&state(1, "success", 1, 4));
+        assert!(!model.display_is_current());
+        model.on_reply(vec![Reply { id: last, result: Ok(json!({"revision": 4})) }]);
+        assert!(!model.display_is_current());
+        model.on_reply(vec![Reply { id: first, result: Ok(json!({"revision": 3})) }]);
+        model.apply_state(&state(3, "success", 3, 4));
+        assert_eq!(model.revision, 4);
+        assert!(!model.display_is_current());
+        model.apply_state(&state(4, "success", 4, 4));
+        assert_eq!(model.peek_snapshot_text(3).as_deref(), Some("修订🙂"));
+        assert_eq!(model.peek_snapshot_text(4).as_deref(), Some("新稿"));
+        assert!(model.display_is_current());
     }
 
     /// P-02（客户端）：换文件后旧会话的迟回应答被忽略。

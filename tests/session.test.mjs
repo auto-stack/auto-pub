@@ -33,8 +33,8 @@ async function exportGeometry(d, state) {
 /** 断言 `revision` 是当前已完成的成功版。 */
 function assertCurrent(state, revision) {
   assert.equal(state.revision, revision);
-  assert.equal(state.display.revision, revision);
   assert.ok(['success', 'warning'].includes(state.status), JSON.stringify(state.diagnostics));
+  assert.equal(state.display.revision, revision);
 }
 
 
