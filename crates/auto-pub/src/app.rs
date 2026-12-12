@@ -909,7 +909,7 @@ impl App {
     fn jump_to_page(&mut self) {
         let Some((line, col, _)) = self.writing_cursor() else { return };
         let offset = utf16_of(&self.doc.text, line, col);
-        let selection = self.writing_selection();
+        let selection = self.action_selection();
         let Some(index) = self.linked_block(selection, line, col)
             .filter(|_| selection.is_none() || self.preview.display_is_current()) else { return };
         self.set_selected(index);
@@ -1710,11 +1710,7 @@ impl App {
                 }
                 Cmd::FitWidth => self.on(Msg::FitWidth),
                 Cmd::PageStep(step) => self.on(Msg::PageStep(step)),
-                Cmd::SetCursor(line, col) => {
-                    let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
-                    code_editor::code_editor_set_cursor(EDITOR_KEY, line, col);
-                    self.follow_caret();
-                }
+                Cmd::SetCursor(line, col) => self.focus_source(line, col),
                 Cmd::ExtendSelection(keys) => {
                     code_editor::code_editor_with(EDITOR_KEY, |core| {
                         code_editor::with_font_system(|fonts| {

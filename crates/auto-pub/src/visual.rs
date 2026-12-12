@@ -130,290 +130,8 @@ impl EditorClipboard for Selection {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use auto_ui_runtime::ui::autodown_editor::SelAnchor;
-    use auto_ui_runtime::ui::code_editor::{core::EditorButton, theme::Rgba};
-
-    // All App instances use the same native source editor registry key.
-    static EDITOR: Mutex<()> = Mutex::new(());
-
-    fn open_visual(app: &mut App) {
-        app.push_editor_text();
-        if !app.writing.visual {
-            app.on(Msg::SwitchEditor);
-        }
-        assert!(app.writing.visual);
-    }
-
-    fn focus_block(app: &mut App, block: usize) {
-        let editor = autodown_editor(&app.writing.key());
-        with_font_system(|fs| {
-            editor.render_frame(
-                fs,
-                460.,
-                Rgba {
-                    r: 0.,
-                    g: 0.,
-                    b: 0.,
-                    a: 1.,
-                },
-                None,
-            );
-            let rect = editor.block_rects()[block];
-            let (x, y, button) = (rect.x + 1., rect.y + 4., EditorButton::Left);
-            editor.handle_input(
-                fs,
-                DocInput::MousePressed { button, x, y },
-                &mut NullClipboard,
-            );
-            editor.handle_input(
-                fs,
-                DocInput::MouseReleased { button, x, y },
-                &mut NullClipboard,
-            );
-            assert_eq!(editor.focused_block(), Some(block));
-        });
-    }
-
-    fn type_key(app: &mut App, key: EditorKey) {
-        let epoch = app.writing.epoch;
-        let editor = autodown_editor(&app.writing.key());
-        let out = with_font_system(|fs| {
-            editor.handle_input(
-                fs,
-                DocInput::KeyPressed {
-                    key,
-                    text: None,
-                    modifiers: EditorModifiers::none(),
-                },
-                &mut NullClipboard,
-            )
-        });
-        if out.text_changed {
-            app.on(Msg::EditorChanged(epoch));
-        }
-        assert!(app.writing.visual);
-    }
-
-    #[test]
-    fn jump_moves_the_editing_caret_after_unicode_and_middle_split() {
-        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
-        let mut app = App::default();
-        app.doc.set_text("段落一\n\n甲🙂乙");
-        open_visual(&mut app);
-        focus_block(&mut app, 0);
-        app.focus_source(2, 2);
-        assert_eq!(app.writing_cursor(), Some((2, 2, 0)));
-        type_key(&mut app, EditorKey::Char('丙'));
-        assert_eq!(app.doc.text, "段落一\n\n甲🙂丙乙");
-        app.focus_source(0, 1);
-        type_key(&mut app, EditorKey::Enter);
-        assert_eq!(app.doc.text, "段\n\n落一\n\n甲🙂丙乙");
-        let editor = autodown_editor(&app.writing.key());
-        with_font_system(|fs| {
-            editor.render_frame(
-                fs,
-                460.,
-                Rgba {
-                    r: 0.,
-                    g: 0.,
-                    b: 0.,
-                    a: 1.,
-                },
-                None,
-            );
-        });
-        app.query = "落一".into();
-        assert!(app.visual_find_next());
-        assert_eq!(app.writing_cursor(), Some((2, 0, 6)));
-        type_key(&mut app, EditorKey::Char('新'));
-        assert_eq!(app.doc.text, "段\n\n新\n\n甲🙂丙乙");
-    }
-
-    #[test]
-    fn new_manuscript_uses_native_heading_and_list_rules() {
-        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
-        let mut app = App::default();
-        app.doc = DocumentState::new_untitled();
-        open_visual(&mut app);
-        focus_block(&mut app, 0);
-        for ch in "# 研究🙂方法".chars() {
-            type_key(&mut app, EditorKey::Char(ch));
-        }
-        type_key(&mut app, EditorKey::Enter);
-        for ch in "- 步骤".chars() {
-            type_key(&mut app, EditorKey::Char(ch));
-        }
-        assert_eq!(app.doc.text, "# 研究🙂方法\n\n- 步骤");
-        assert_eq!(app.editor_text, app.doc.text);
-        assert!(app.doc.is_dirty());
-    }
-
-    // Real editor core, input and frame, without an OS window or publication process.
-    #[test]
-    fn native_ime_paste_and_selection() {
-        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
-        let mut app = App::default();
-        let initial = "# 标题\n\n方法\n\n- 第一项\n";
-        app.doc.set_text(initial);
-        open_visual(&mut app);
-        let epoch = app.writing.epoch;
-        let editor = autodown_editor(&app.writing.key());
-        let mut clip = Selection::default();
-        let ink = Rgba {
-            r: 0.1,
-            g: 0.1,
-            b: 0.1,
-            a: 1.,
-        };
-        with_font_system(|fs| {
-            editor.render_frame(fs, 460., ink, None);
-            let rects = editor.block_rects();
-            assert_eq!(rects.len(), 3);
-            let button = EditorButton::Left;
-            let (x, y) = (rects[1].x + 1., rects[1].y + 5.);
-            editor.handle_input(fs, DocInput::MousePressed { button, x, y }, &mut clip);
-            editor.handle_input(fs, DocInput::MouseReleased { button, x, y }, &mut clip);
-            assert_eq!(editor.focused_block(), Some(1));
-            editor.handle_input(
-                fs,
-                DocInput::KeyPressed {
-                    key: EditorKey::Home,
-                    text: None,
-                    modifiers: EditorModifiers::none(),
-                },
-                &mut clip,
-            );
-            let out = editor.handle_input(fs, DocInput::ImePreedit("yanjiu".into()), &mut clip);
-            assert!(!out.text_changed);
-            assert!(
-                editor
-                    .handle_input(fs, DocInput::ImeCommit("研究🙂".into()), &mut clip)
-                    .text_changed
-            );
-        });
-        let rev = app.doc.revision;
-        app.on(Msg::EditorChanged(epoch));
-        app.on(Msg::EditorChanged(epoch));
-        assert_eq!(app.doc.revision, rev + 1);
-        assert_eq!(app.doc.text, initial.replace("方法", "研究🙂方法"));
-        editor.set_doc_selection(
-            SelAnchor {
-                block: 0,
-                offset: 0,
-            },
-            SelAnchor {
-                block: 1,
-                offset: 6,
-            },
-        );
-        with_font_system(|fs| {
-            let frame = editor.render_frame(fs, 460., ink, None);
-            assert!(frame.list.selection.len() >= 2);
-            editor.set_doc_selection(
-                SelAnchor {
-                    block: 1,
-                    offset: 0,
-                },
-                SelAnchor {
-                    block: 1,
-                    offset: 6,
-                },
-            );
-        });
-        app.on(Msg::Bold);
-        assert!(app.doc.text.contains("**研究**🙂方法"));
-        app.history_step(false);
-        assert!(app.doc.text.contains("研究🙂方法"));
-        app.history_step(true);
-        assert!(app.doc.text.contains("**研究**🙂方法"));
-        let editor = autodown_editor(&app.writing.key());
-        with_font_system(|fs| {
-            editor.render_frame(fs, 460., ink, None);
-            let rect = editor.block_rects()[0];
-            let (x, y, button) = (rect.x + 1., rect.y + 4., EditorButton::Left);
-            editor.handle_input(fs, DocInput::MousePressed { button, x, y }, &mut clip);
-            editor.handle_input(fs, DocInput::MouseReleased { button, x, y }, &mut clip);
-            clip.0 = Some("粘贴".to_owned());
-            assert!(
-                editor
-                    .handle_input(
-                        fs,
-                        DocInput::KeyPressed {
-                            key: EditorKey::Char('v'),
-                            text: None,
-                            modifiers: EditorModifiers {
-                                control: true,
-                                ..EditorModifiers::none()
-                            }
-                        },
-                        &mut clip
-                    )
-                    .text_changed
-            );
-        });
-        app.on(Msg::EditorChanged(app.writing.epoch));
-        assert_eq!(app.doc.text.matches("粘贴").count(), 1);
-        app.history_step(false);
-        assert!(app.doc.text.contains("**研究**🙂方法"));
-        app.on(Msg::SwitchEditor);
-        app.history_step(false);
-        assert_eq!(app.doc.text, initial.replace("方法", "研究🙂方法"));
-        app.history_step(false);
-        assert_eq!(app.doc.text, initial);
-    }
-
-    #[test]
-    fn mode_switch_preserves_extensions_and_rejects_old_updates() {
-        let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
-        let source =
-            include_str!("../../../tests/fixtures/editor-roundtrip.ad").replace("\r\n", "\n");
-        let mut app = App::default();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("roundtrip.ad");
-        let disk = source.replace('\n', "\r\n");
-        std::fs::write(&path, &disk).unwrap();
-        app.doc = DocumentState::open(&path).unwrap();
-        open_visual(&mut app);
-        let rev = app.doc.revision;
-        for _ in 0..3 {
-            assert!(app.writing.visual());
-            app.on(Msg::SwitchEditor);
-            assert!(!app.writing.visual());
-            assert_eq!(app.doc.revision, rev);
-            assert_eq!(app.editor_text, source);
-            assert!(!app.doc.is_dirty());
-            assert_eq!(std::fs::read(&path).unwrap(), disk.as_bytes());
-            app.on(Msg::SwitchEditor);
-        }
-        focus_block(&mut app, 1);
-        type_key(&mut app, EditorKey::Home);
-        type_key(&mut app, EditorKey::Char('新'));
-        let edited = source.replace("可编辑段落。", "新可编辑段落。");
-        assert_eq!(app.doc.text, edited);
-        app.on(Msg::SwitchEditor);
-        app.history_step(false);
-        assert_eq!(app.doc.text, source);
-        assert!(!app.doc.is_dirty());
-        app.history_step(true);
-        assert_eq!(app.doc.text, edited);
-        assert!(matches!(app.doc.save(), SaveResult::Saved(_)));
-        assert_eq!(
-            std::fs::read(&path).unwrap(),
-            edited.replace('\n', "\r\n").as_bytes()
-        );
-        app.doc = DocumentState::open(&path).unwrap();
-        assert_eq!(app.doc.text, edited);
-        open_visual(&mut app);
-        let stale = app.writing.epoch;
-        app.doc.set_text("另稿");
-        app.push_editor_text();
-        app.on(Msg::EditorChanged(stale));
-        assert_eq!(app.doc.text, "另稿");
-        assert_eq!(app.editor_text, app.doc.text);
-    }
-}
+#[path = "visual_tests.rs"]
+mod tests;
 
 impl App {
     pub(super) fn writing_history_active(&self) -> bool {
@@ -745,11 +463,14 @@ impl App {
         true
     }
 
-    pub(super) fn bold_selection(&mut self) {
-        if !self.writing.visual || self.writing.composing {
-            return;
-        }
+    // A Shift+Arrow selection within one paragraph belongs to its native
+    // text buffer. Limit the copied text search to that leaf; the same phrase
+    // in a different paragraph or a hidden URL must never capture this edit.
+    fn local_selection(&self) -> Option<std::ops::Range<usize>> {
         let editor = autodown_editor(&self.writing.key());
+        let id = editor.focused_block()?;
+        let ordinal = self.block_order()?.iter().position(|&i| i == id)?;
+        let map = self.leaf_map();
         let mut copied = Selection::default();
         with_font_system(|fs| {
             editor.handle_input(
@@ -770,46 +491,63 @@ impl App {
                 &mut copied,
             );
         });
-        let Some(selected) = copied
-            .0
-            .filter(|s| !s.trim().is_empty() && !s.contains('\n'))
-        else {
-            self.notice(
-                "editor",
-                "请先在同一段落中选择需要加粗的文字。",
-                vec![("知道了", Action::Cancel)],
-            );
+        let selected = copied.0.filter(|s| !s.is_empty())?;
+        let from = unique(&map.text[ordinal], &selected)?;
+        let range = map.selection((ordinal, from), (ordinal, from + selected.len()))?;
+        (self.doc.text.get(range.clone())? == selected).then_some(range)
+    }
+
+    pub(super) fn action_selection(&self) -> Option<EditorRange> {
+        if !self.writing.visual
+            || autodown_editor(&self.writing.key())
+                .doc_selection()
+                .is_some()
+        {
+            return self.writing_selection();
+        }
+        let range = self.local_selection()?;
+        Some(EditorRange {
+            start: editor_position(&self.doc.text, range.start as u64)?,
+            end: editor_position(&self.doc.text, range.end as u64)?,
+        })
+    }
+
+    pub(super) fn bold_selection(&mut self) {
+        if !self.writing.visual || self.writing.composing {
             return;
-        };
+        }
+        let editor = autodown_editor(&self.writing.key());
         let body = &self.doc.text;
-        let target = if let Some((a, b)) = editor.doc_selection() {
-            self.selected_source(a, b)
-                .filter(|_| a.block == b.block)
-                .filter(|range| body.get(range.clone()) == Some(selected.as_str()))
-        } else {
-            unique(&self.writing.projection, &selected).and_then(|start| {
-                self.leaf_map().source_range(
-                    body,
-                    &self.writing.projection,
-                    start..start + selected.len(),
-                )
-            })
+        let target = match editor.doc_selection() {
+            Some((a, b)) if a.block == b.block => self
+                .selected_source(a, b)
+                .filter(|r| self.leaf_map().visible_match(r.clone()).is_some()),
+            Some(_) => None,
+            None => self.local_selection(),
         };
-        let Some(range) = target else {
+        let Some(range) = target.filter(|r| {
+            body.get(r.clone())
+                .is_some_and(|s| !s.trim().is_empty() && !s.contains('\n'))
+        }) else {
             self.notice(
                 "editor",
-                "选区无法唯一定位，请切换到源码调整格式。",
+                "请在同一段落内选择能唯一定位的文字。跨标记的格式请在源码中调整。",
                 vec![("知道了", Action::Cancel)],
             );
             return;
         };
+        let selected = &body[range.clone()];
         let mut text = self.doc.text.clone();
+        let caret;
         if body[..range.start].ends_with("**") && body[range.end..].starts_with("**") {
-            text.replace_range(range.start - 2..range.end + 2, &selected);
+            caret = range.end - 2;
+            text.replace_range(range.start - 2..range.end + 2, selected);
         } else {
+            caret = range.end + 2;
             text.replace_range(range, &format!("**{selected}**"));
         }
         self.apply_writing(text);
         self.writing.mount(&self.doc.text, true);
+        self.writing.jump = self.leaf_map().locate(&self.doc.text, caret);
     }
 }
