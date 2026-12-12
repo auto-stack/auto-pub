@@ -12,9 +12,9 @@ AutoPub 是基于 AutoUI 的 AutoOS 专业文档创作与排版应用。作者�
 
 ## 运行（阶段 1，Windows）
 
-AutoPub 是 Rust 原生窗口（auto-ui-runtime 的 iced 后端），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
+AutoPub 在 Windows 上默认以 AGE RenderQueue + `SurfaceRuntime` 原生窗口运行（启用 `ui-age` 特性；`--backend iced` 或 `AUTOPUB_BACKEND=iced` 保留 Iced 对照与回退路径；也支持 `--age-host <pipe>` / `--age-client <pipe>` 独立双进程与 `--age-scale <倍率>`、`--dpi-unaware`、`--no-age` 调试参数），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
 
-编辑器依赖已包含 AutoUI PLAN-168、PLAN-166 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。默认出版会话现已切换为 ACE（AutoMan `e7f219c` 及之后含多模块脚本入口的 release 构建，`../auto-man/target/release/auto.exe` 优先于 `target/debug`；也可用 `PLAN082_AUTO` 指定）；需要对照旧 AutoVM 路径时，可在打开会话时传入 `engine: 'legacy'` 或设置 `AUTOPUB_AUTO_ENGINE=legacy` 并把 `PLAN082_AUTO` 指向旧版构建（如 AutoMan `dc6edc48`）。`paper.ad` 4 页样稿已通过全流程回归；更大篇幅的长文档目前仍受上游 ACE 50M 指令步数与环境变量 32K 缓冲区上限限制。
+编辑器依赖已包含 AutoUI PLAN-168、PLAN-166、RenderQueue `SurfaceRuntime` 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。默认出版会话现已切换为 ACE（AutoMan `e7f219c` 及之后含多模块脚本入口的 release 构建，`../auto-man/target/release/auto.exe` 优先于 `target/debug`；也可用 `PLAN082_AUTO` 指定）；需要对照旧 AutoVM 路径时，可在打开会话时传入 `engine: 'legacy'` 或设置 `AUTOPUB_AUTO_ENGINE=legacy` 并把 `PLAN082_AUTO` 指向旧版构建（如 AutoMan `dc6edc48`）。`paper.ad` 4 页样稿已通过 ACE + AGE 联合全流程回归；更大篇幅的长文档目前仍受上游 ACE 50M 指令步数与环境变量 32K 缓冲区上限限制。
 
 `../auto-down` 必须先装依赖并构建引擎：出版层的 `host/doc-parse.mjs` 引用未入库的 `packages/engine/dist/parser.js`，缺少时会话打不开文档。
 

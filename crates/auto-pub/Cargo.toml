@@ -19,13 +19,22 @@ name = "auto-pub-probe"
 path = "src/bin/probe.rs"
 
 [[bin]]
+# PLAN-007 T-01：把真实页图组件交给 AGE RenderHost 呈现的探针。
+name = "auto-pub-age-probe"
+path = "src/bin/age_probe.rs"
+required-features = ["age-probe"]
+
+[[bin]]
 # PLAN-001 对照实验：仅 winit 的最小窗口，验证投递消息是否产生 winit 事件。
 name = "auto-pub-winit-ping"
 path = "src/bin/winit_ping.rs"
 
 [features]
-default = ["ui-iced"]
+default = ["ui-iced", "ui-age"]
 ui-iced = ["auto-ui-runtime/ui-iced"]
+# PLAN-007：AGE RenderQueue 接入面（AutoUI PLAN-169 的 `age-renderqueue`）。
+ui-age = ["auto-ui-runtime/age-renderqueue", "dep:agp", "dep:glam", "dep:iced_wgpu"]
+age-probe = ["ui-age"]
 
 [dependencies]
 auto-ui-runtime = { path = "../../../auto-ui/crates/auto-ui-runtime" }
@@ -49,6 +58,11 @@ windows = { version = "0.58", features = [
     "Win32_System_Threading",
     "System",
 ] }
+
+# PLAN-007：AGE RenderQueue 宿主依赖。
+agp = { path = "../../../auto-ui/crates/autographics-prototype", optional = true }
+glam = { version = "0.34", optional = true }
+iced_wgpu = { version = "0.14", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,6 +1,6 @@
 # 原生论文工作区规范
 
-适用范围：AutoPub 阶段 1 的原生界面（Windows，AutoUI Runtime 的 Rust 组件入口）。来源为 [PLAN-005](../plans/archived/005-native-ui-design-alignment.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md)。
+适用范围：AutoPub 阶段 1 的原生界面（Windows 默认为 AGE RenderQueue + `SurfaceRuntime` 窗口宿主，保留 `--backend iced` 对照/回退）。来源为 [PLAN-005](../plans/archived/005-native-ui-design-alignment.md) 与 [PLAN-007](../plans/007-age-native-workspace.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md) 与 [007 结果](../plans/evidence/007-results.md)。
 
 ## SD-01 工作区与视口
 
@@ -9,7 +9,12 @@
 3. 适合宽度、滚动、锚点和脚本点击共用当前视口几何。宽窗口可拖动正文与预览间的分隔线，同时保留两栏的最小宽度。调宽不产生新的排版修订。
 4. 窄窗口（逻辑宽度低于 1024 px）折叠导航，正文与预览一次只显示一个；放回宽窗口恢复三栏。
 5. 单块双向联动只对当前有效的显示版本生效。正文选区完整位于一个有来源的块内时标记该页面块，点击页面块或键盘回跳时高亮经核对的源稿范围。高亮独立于查找，跨块选区和无法验证的映射会清除联动。文档或显示版本失效时清除相应高亮。
-6. 联动绑定的身份是：文档修订、方案、显示修订和块出现号。同一个块在页面上出现多次时，各次有自己的键和页内位置，点击哪一次就回到那一个块。
+6. 联动绑定的身份是：文档修订、方案、显示修订、`viewportEpoch` 和块出现号。同一个块在页面上出现多次时，各次有自己的键和页内位置，点击哪一次就回到那一个块。缩放、DPI/倍率变化、调宽或显示修订变化会推进 `viewportEpoch` 并清空旧悬停坐标，旧显示修订或旧视口代次产生的点击事件由 `validate_frame_binding` 拒绝，不改变当前定位。
+7. AGE 帧呈现与视口约束（PLAN-007）：
+   - 宿主窗口采用 `SurfaceRuntime` + `WindowTarget` 承载 `ReplayPanel` 与每帧必需的 1×1 `AgeScene` 占位场景，真实 Typst 页图经 RenderQueue `BitmapReady` 上传（位图窗口上传预算 `128 MiB`，防止多页首帧回滚重试）并以 `DisplayOp::Image` 合成。
+   - 逻辑像素坐标系由 `effective_scale`（`--age-scale` 显式覆盖或原生窗口 DPI 比例）与物理尺寸换算，窗口缩放与 DPI 变化同步 `Resize` 与几何重算。
+   - 客户端在收到 `ControlMsg::Close` 时先停发窗口事件再排空 `BufferRelease`，退出前关闭出版旁车；宿主正常或异常断连均释放渲染靶标（`releasedTargets: 0`），重开时新建管道与会话；缺少 `age/static-scene/1` 能力时客户端以 `CapabilityMissing` 显式失败退出。
+   - 系统文件打开/保存对话通过主线程桥接由宿主线程弹窗，与渲染窗口同属一个 Win32 线程；编辑器按键经 `WM_KEYDOWN` 配合 `active_modifiers()`（含 `CTRL_ARMED`/`SHIFT_ARMED`）投递，弹窗导出保持 `Tab`/`Shift+Tab`、Enter、Esc 焦点契约。
 
 ## SD-02 版本与输出约束
 

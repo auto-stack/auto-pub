@@ -197,6 +197,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "v04" => stage_v04(&ctx),
         "scrollkeep" => stage_scrollkeep(&ctx),
         "caret" => stage_caret(&ctx),
+        "age_v02" => stage_age_v02(&ctx),
         _ => stage_main(&ctx),
     }
 }
@@ -306,7 +307,7 @@ fn stage_main(ctx: &Ctx) {
     ctx.log("ap01.outline", json!({ "heading": "sec-method", "expectedLine0": method_line, "cursor": outline_cursor, "pass": outline_cursor.map(|(l, _, _)| Some(l as u64) == method_line) == Some(true) }));
 
     // 真实按键：点进编辑器，键入两个字符，撤销两次，重做两次。
-    let (cw, ch) = get(&ctx.shared, |s| s.client);
+    let (_cw, ch) = get(&ctx.shared, |s| s.client);
     wininput::post_click(hwnd, ((editor_x(&ctx.shared) + editor_w(&ctx.shared) / 2.0) * scale) as i32, ((ch as f32 / scale - 160.0) * scale) as i32);
     std::thread::sleep(Duration::from_millis(800));
     let len0 = get(&ctx.shared, |s| s.editor_text.chars().count());
@@ -408,7 +409,7 @@ fn stage_main(ctx: &Ctx) {
     let after_cancel = json!({ "disk": std::fs::read_to_string(&other).unwrap_or_default(), "editorKept": normalized(&get(&ctx.shared, |s| s.editor_text.clone())) == normalized(&local) });
     ctx.shot("04-conflict.png");
     let conflict_copy = conflict_dir.join("paper-local.ad");
-    let notices = count(&ctx.shared, "notice");
+    let _notices = count(&ctx.shared, "notice");
     ctx.command(Cmd::SaveAs);
     let mut found = false;
     for _ in 0..80 {
@@ -1824,5 +1825,153 @@ fn stage_scrollkeep(ctx: &Ctx) {
     let after = get(&ctx.shared, |s| json!({ "y": s.scroll_y, "scroll": s.state["scroll"].clone() }));
     ctx.log("scrollkeep", json!({ "before": before, "after": after, "trace": trace }));
     ctx.shot("scrollkeep.png");
+    ctx.command(Cmd::Exit);
+}
+
+/// V-02 (AGE): 缩放／适合宽度／宽窄窗口不触发重排、翻页滚动、页内命中与重复块分栏、旧帧事件拒绝、AGE 前台帧身份。
+fn stage_age_v02(ctx: &Ctx) {
+    let Some((hwnd, scale)) = open_sample(ctx) else { return };
+    let mut checks = Vec::new();
+
+    let wide = resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    let rev0 = ctx.layout_revision();
+    let tags0 = page_tags(ctx);
+    ctx.shot("age-v02-01-wide.png");
+
+    // 缩放与适合宽度：排版修订和页图标签不变。
+    ctx.command(Cmd::Zoom(0.8));
+    std::thread::sleep(Duration::from_millis(350));
+    ctx.command(Cmd::Zoom(1.3));
+    std::thread::sleep(Duration::from_millis(350));
+    ctx.command(Cmd::FitWidth);
+    std::thread::sleep(Duration::from_millis(450));
+    let zoom_fit = get(&ctx.shared, |s| s.state["zoom"].as_f64().unwrap_or(0.0));
+    ctx.command(Cmd::Zoom(1.0));
+    std::thread::sleep(Duration::from_millis(350));
+    checks.push(json!({
+        "check": "缩放与适合宽度复用既有排版",
+        "pass": ctx.layout_revision() == rev0 && page_tags(ctx) == tags0 && zoom_fit > 0.2,
+        "layoutRevision": ctx.layout_revision(),
+        "fitZoom": zoom_fit,
+    }));
+
+    // 宽窄窗口切换：折叠导航与单栏预览切换不重排。
+    let narrow = resize(ctx, hwnd, scale, 860.0, 900.0);
+    ctx.command(Cmd::NarrowPane(true));
+    std::thread::sleep(Duration::from_millis(350));
+    ctx.shot("age-v02-02-narrow.png");
+    let wide_back = resize(ctx, hwnd, scale, 1600.0, 1000.0);
+    checks.push(json!({
+        "check": "宽窄窗口切换与恢复三栏不重排",
+        "pass": narrow["narrow"] == true && wide_back["narrow"] == false
+            && wide_back["navW"].as_f64().unwrap_or(0.0) > 0.0
+            && wide_back["editorW"].as_f64().unwrap_or(0.0) > 0.0
+            && wide_back["previewW"].as_f64().unwrap_or(0.0) > 0.0
+            && ctx.layout_revision() == rev0
+            && page_tags(ctx) == tags0,
+        "narrow": narrow,
+        "wideBack": wide_back,
+    }));
+
+    // 滚动到第 2 页并验证双栏页内命中。
+    let p2_left = get(&ctx.shared, |s| {
+        s.state["origins"].as_array().and_then(|arr| {
+            arr.iter().find(|o| o["page"] == 2 && o["x"].as_f64().unwrap_or(999.0) < 200.0).cloned()
+        })
+    });
+    let p2_right = get(&ctx.shared, |s| {
+        s.state["origins"].as_array().and_then(|arr| {
+            arr.iter().find(|o| o["page"] == 2 && o["x"].as_f64().unwrap_or(0.0) > 250.0).cloned()
+        })
+    });
+    ctx.command(Cmd::Reveal(2, 80.0));
+    scroll_done(ctx);
+    let scrolled_y = get(&ctx.shared, |s| s.scroll_y);
+
+    let mut hit_left_ok = false;
+    if let Some(o) = &p2_left {
+        let before = count(&ctx.shared, "hit");
+        let (x, y) = (o["x"].as_f64().unwrap_or(80.0) as f32 + 12.0, o["y"].as_f64().unwrap_or(100.0) as f32 + 4.0);
+        ctx.command(Cmd::PageClick(2, x, y));
+        wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "hit").count() > before, 5000);
+        wait(&ctx.shared, |s| s.events.iter().filter(|e| e["kind"] == "jump.source").count() > 0, 5000);
+        hit_left_ok = last(&ctx.shared, "hit").is_some_and(|h| h["key"] == o["key"]);
+    }
+    let mut hit_right_ok = false;
+    if let Some(o) = &p2_right {
+        let before = count(&ctx.shared, "hit");
+        let (x, y) = (o["x"].as_f64().unwrap_or(320.0) as f32 + 12.0, o["y"].as_f64().unwrap_or(100.0) as f32 + 4.0);
+        ctx.command(Cmd::PageClick(2, x, y));
+        wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "hit").count() > before, 5000);
+        hit_right_ok = last(&ctx.shared, "hit").is_some_and(|h| h["key"] == o["key"]);
+    }
+    checks.push(json!({
+        "check": "第 2 页滚动与左右栏命中区分",
+        "pass": scrolled_y > 100.0 && hit_left_ok && hit_right_ok,
+        "scrollY": scrolled_y,
+        "left": p2_left,
+        "right": p2_right,
+    }));
+
+    // 旧帧事件拒绝：不改动当前选区与光标。
+    let selected_before = get(&ctx.shared, |s| s.selected.clone());
+    let cursor_before = get(&ctx.shared, |s| s.cursor);
+    let current_rev = get(&ctx.shared, |s| s.display_revision);
+    let current_epoch = get(&ctx.shared, |s| s.state["ui"]["viewportEpoch"].as_u64().unwrap_or(1));
+
+    let rejected_before = count(&ctx.shared, "stale_frame.rejected");
+    ctx.command(Cmd::StalePageClick {
+        page: 2,
+        x: 90.0,
+        y: 240.0,
+        stale_display_revision: Some(0),
+        stale_epoch: current_epoch,
+    });
+    let rev_rejected = wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "stale_frame.rejected").count() > rejected_before, 4000);
+
+    let rejected_before2 = count(&ctx.shared, "stale_frame.rejected");
+    ctx.command(Cmd::StalePageClick {
+        page: 2,
+        x: 90.0,
+        y: 240.0,
+        stale_display_revision: current_rev,
+        stale_epoch: current_epoch.saturating_sub(1),
+    });
+    let epoch_rejected = wait(&ctx.shared, move |s| s.events.iter().filter(|e| e["kind"] == "stale_frame.rejected").count() > rejected_before2, 4000);
+    let selected_after = get(&ctx.shared, |s| s.selected.clone());
+    let cursor_after = get(&ctx.shared, |s| s.cursor);
+    checks.push(json!({
+        "check": "旧显示修订与旧视口代次点击被拒绝且不改定位",
+        "pass": rev_rejected && epoch_rejected && selected_before == selected_after && cursor_before == cursor_after,
+        "currentRev": current_rev,
+        "currentEpoch": current_epoch,
+        "selectedBefore": selected_before,
+        "selectedAfter": selected_after,
+    }));
+
+    // 核对 AGE 前台帧与缩放身份。
+    let age_frame = get(&ctx.shared, |s| {
+        s.events
+            .iter()
+            .rev()
+            .find(|e| e["kind"] == "age.frame" && e["data"]["imageOps"].as_u64().unwrap_or(0) >= 2)
+            .map(|e| e["data"].clone())
+    });
+    let age_ok = age_frame.as_ref().is_some_and(|f| {
+        f["presentedFrames"].as_u64().unwrap_or(0) > 0
+            && f["ageSceneCount"].as_u64().unwrap_or(0) >= 1
+            && f["targetPngSha256"].as_str().is_some_and(|h| !h.is_empty())
+            && (f["scale"].as_f64().unwrap_or(0.0) - scale as f64).abs() < 0.05
+    });
+    checks.push(json!({
+        "check": "AGE 前台帧呈现真实页图与缩放一致",
+        "pass": age_ok,
+        "scale": scale,
+        "ageFrame": age_frame,
+        "wide": wide,
+    }));
+
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    ctx.log("age_v02.done", json!({ "pass": pass, "dpi": get(&ctx.shared, |s| s.dpi), "scale": scale, "checks": checks }));
     ctx.command(Cmd::Exit);
 }

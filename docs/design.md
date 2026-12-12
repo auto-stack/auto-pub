@@ -73,14 +73,14 @@ AutoPub 是基于 AutoUI 的 AutoOS 原生专业文档创作应用，与 AutoEdi
 - **版式方案。** 一套方案记录名称、模板标识和版本、显式参数及可选布局伴随文件。建议在用户保存方案时写同目录的 `paper.autopub.json`，首版设计评审时确认命名。文件缺省时以默认内置方案打开。会话光标、窗口布局等个人偏好独立保存在应用数据目录。首发模板为随应用分发的可信版本。后续导入自定义 Auto 模板时提供来源、权限和版本的显式确认。
 - **排版快照。** 每次请求携带正文、方案、模板与资源版本。UI 区分编辑版、排版请求版和已接受预览版，丢弃过期响应。展示、定位和导出以同一产物身份关联会话、方案和版本。块级映射使用源范围、NodeId、OccurrenceId、页号和页内 pt 坐标，转换时纳入实际滚动、倍率和 DPI。
 - **系统分工。** `auto-pub` 负责 AutoUI 界面、文件生命周期、方案、工作区和导出体验。 `auto-down` 负责文档语义、模板库、出版 IR、Typst 适配和可复用的无界面出版会话。AutoUI/AGE 提供原生控件、图像放置、输入和事件。ACE 提供脚本执行和可选延迟布局检查。
-- **接入方式。** 当前 Windows 交付使用 AutoUI 的 Rust 组件和 Iced 后端。宿主初始化已接入 ACE 迁移后的 `auto-host-runtime`。出版适配器复用 AutoDown 的 Node/Python/Typst 本地服务，`tools/session-host.mjs` 默认以 ACE 执行出版模板（优先选用 `auto-man/target/release/auto.exe` 或 `PLAN082_AUTO`），并通过 `engine` 参数或 `AUTOPUB_AUTO_ENGINE=legacy` 保留显式旧执行端对照路径。 [当前运行证据](plans/evidence/ime-undo-166.md)
+- **接入方式。** Windows 默认使用 AGE 原生窗口路径（`crates/auto-pub/src/age_host.rs`：主线程运行基于 AutoUI `SurfaceRuntime` + `WindowTarget` 的 RenderQueue 宿主 `HostRunner`，后台线程运行 `App` 客户端泵并经命名管道双向传输帧与输入；也支持 `--age-host` / `--age-client` 显式双进程运行）。宿主声明能力 `age/static-scene/1`（客户端准入失败即报错退出，不静默回退）；宿主初始化接入 `auto-host-runtime`。Iced 保留为显式对照与回退入口（`--backend iced` 或 `AUTOPUB_BACKEND=iced`）。出版适配器复用 AutoDown 的 Node/Python/Typst 本地服务，`tools/session-host.mjs` 默认以 ACE 执行出版模板（优先选用 `auto-man/target/release/auto.exe` 或 `PLAN082_AUTO`），并通过 `engine` 参数或 `AUTOPUB_AUTO_ENGINE=legacy` 保留显式旧执行端对照路径。 [当前运行证据](plans/evidence/ime-undo-166.md)
 - **长文档。** 按可见范围和少量邻页请求页面，缓存按版本、页和分辨率有界管理；合并相邻编辑请求，取消或屏蔽过期任务。首轮记录 Windows 上 4 页样稿和 30 页文档的冷启动、首个可见页、热编辑和资源占用，再以实测设定门槛。
 
 ### ACE 与 AGE 迁移
 
 ACE 负责出版模板执行。`tools/session-host.mjs` 与原生 `PreviewModel` 显式持有 `engine` 和 `autoIdentity`（含可执行文件路径、版本与 SHA-256），并与 `display.manifest.autoEngine` / `autoVersion` 对齐；同一会话内禁止切换执行端，须关闭并重新打开以隔离旧会话缓存与产物。ACE 失败时报告当前修订的诊断并阻止导出，若有上次成功页则保留其原有版本与身份。`paper.ad` 双栏／单栏已通过 IR、Typst、来源、故障隔离及原生工作区回归并将默认执行端切至 ACE；大于 `paper.ad` 的多页文档目前受上游 ACE 50M 指令步数与 `env.get` 32K 缓冲区上限阻塞，已记入 [上游缺口](plans/evidence/upstream-gaps.md)（G-05、G-06）另行跟进。 [PLAN-006](plans/archived/006-ace-publishing-runtime.md) · [006 结果](plans/evidence/006-results.md)
 
-AGE 负责 Windows 原生窗口中的实际页面渲染。先验证真实页图和帧事件，再将 AGE 接入工作区。文档、方案、显示修订及块出现号仍用于绑定页图与源稿定位。双引擎联合验收要求同一次工作流同时证明 ACE 出版、AGE 前台帧及同版本 PDF。 [PLAN-007](plans/007-age-native-workspace.md)
+AGE 负责 Windows 原生窗口中的实际页面渲染。已通过 V-01～V-04 联合验收（SD-01）：默认入口在 Windows 下先以 RenderQueue + `SurfaceRuntime` 建立窗口宿主（要求 `age/static-scene/1` 能力）并接入 `AgeAppSource` 承载 `App` 工作区，文档、方案、显示修订、`viewportEpoch` 与块出现号协同绑定前台页图与源稿定位；同一次工作流已在 Windows 默认入口实证 ACE 出版、AGE 前台帧、与预览一致的同版本 PDF 导出及退出时零 GPU 靶标泄漏（`releasedTargets: 0`）。 [PLAN-007](plans/007-age-native-workspace.md) · [007 结果](plans/evidence/007-results.md) · [原生工作区规范](specs/native-paper-workspace.md)
 
 ## 6. 首版验收
 

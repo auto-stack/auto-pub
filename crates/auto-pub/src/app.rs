@@ -19,6 +19,9 @@ use auto_ui_runtime::ui::component::FocusRequest;
 mod app_view;
 #[path = "app_script.rs"]
 mod app_script;
+#[cfg(feature = "ui-age")]
+#[path = "age_host.rs"]
+mod age_host;
 
 use app_script as script;
 use serde_json::{json, Value};
@@ -157,6 +160,7 @@ struct ExportCheck {
 struct PdfDoc {
     revision: u64,
     bytes: Vec<u8>,
+    #[allow(dead_code)]
     hash: String,
 }
 
@@ -164,6 +168,7 @@ struct PdfDoc {
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Open(PathBuf),
+    #[allow(dead_code)]
     New,
     SetText(String),
     Save,
@@ -176,6 +181,13 @@ pub enum Cmd {
     OutlinePick(usize),
     Notice(usize),
     PageClick(u32, f32, f32),
+    StalePageClick {
+        page: u32,
+        x: f32,
+        y: f32,
+        stale_display_revision: Option<u64>,
+        stale_epoch: u64,
+    },
     Zoom(f32),
     FitWidth,
     PageStep(i32),
@@ -231,6 +243,7 @@ pub struct App {
     export_save_focused: bool,
     export_focus_request: Option<FocusRequest>,
     export_focus_epoch: Arc<AtomicU64>,
+    age_export_focus_target: Option<bool>,
     notice: Option<Notice>,
     pub(crate) zoom: f32,
     fit_width: bool,
@@ -242,6 +255,9 @@ pub struct App {
     scroll_px_per_unit: f32,
     viewport_w: f32,
     pointer: Option<(u32, f32, f32)>,
+    pointer_meta: Option<(u64, Option<u64>)>,
+    viewport_epoch: u64,
+    age_dirty: bool,
     selected: Option<usize>,
     /// 光标所在块在来源映射里的下标；只在显示版本有效时有值。
     caret_block: Option<usize>,
@@ -551,7 +567,7 @@ impl App {
 
     fn save_as(&mut self) {
         let name = self.doc.display_name();
-        let answer = auto_ui_runtime::ui::dialog::save(&name);
+        let answer = run_save_dialog(&name);
         self.record("dialog", json!({ "kind": "save_as", "path": answer, "cancelled": answer.is_empty() }));
         if answer.is_empty() {
             return;
@@ -920,6 +936,38 @@ impl App {
 
     fn page_click(&mut self, page: u32, path: &str) {
         let Some((_, x, y)) = self.pointer.filter(|(p, _, _)| *p == page) else { return };
+        let (event_epoch, event_rev) = self
+            .pointer_meta
+            .unwrap_or((self.viewport_epoch, self.preview.display.as_ref().map(|d| d.revision)));
+        self.page_click_with_binding(page, x, y, event_epoch, event_rev, path);
+    }
+
+    fn page_click_with_binding(
+        &mut self,
+        page: u32,
+        x: f32,
+        y: f32,
+        event_epoch: u64,
+        event_display_rev: Option<u64>,
+        path: &str,
+    ) {
+        let current_rev = self.preview.display.as_ref().map(|d| d.revision);
+        if let Err(reason) = validate_frame_binding(event_epoch, event_display_rev, self.viewport_epoch, current_rev) {
+            self.record(
+                "stale_frame.rejected",
+                json!({
+                    "path": path,
+                    "reason": reason,
+                    "page": page,
+                    "pt": [x, y],
+                    "eventEpoch": event_epoch,
+                    "currentEpoch": self.viewport_epoch,
+                    "eventDisplayRevision": event_display_rev,
+                    "currentDisplayRevision": current_rev,
+                }),
+            );
+            return;
+        }
         let origins = self.preview.origins().to_vec();
         let Some((index, dy)) = hit_anchor(&origins, page, x, y) else {
             self.record("hit.miss", json!({ "path": path, "page": page, "pt": [x, y] }));
@@ -929,7 +977,7 @@ impl App {
         self.record(
             "hit",
             json!({ "path": path, "page": page, "pt": [x, y], "dy": dy, "key": origin.key, "node": origin.node, "occurrence": origin.occurrence, "anchorPt": [origin.x, origin.y],
-                "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }),
+                "displayRevision": current_rev, "viewportEpoch": self.viewport_epoch }),
         );
         self.jump_from_page(index, path);
     }
@@ -1037,13 +1085,55 @@ impl App {
         let target = if save { EXPORT_SAVE } else { EXPORT_CANCEL };
         let epoch = self.export_focus_epoch.fetch_add(1, Ordering::Relaxed) + 1;
         self.export_focus_request = Some(FocusRequest::new(target.to_owned(), self.export_focus_epoch.clone(), epoch));
+        self.age_export_focus_target = Some(save);
     }
 
     fn close_export(&mut self) {
         self.export = None;
         self.export_save_focused = false;
         self.export_focus_request = None;
+        self.age_export_focus_target = None;
         self.export_focus_epoch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_export_open(&self) -> bool {
+        self.export.is_some()
+    }
+
+    pub(crate) fn is_export_save_focused(&self) -> bool {
+        self.export_save_focused
+    }
+
+    pub(crate) fn take_age_export_focus_target(&mut self) -> Option<bool> {
+        self.age_export_focus_target.take()
+    }
+
+    pub(crate) fn take_age_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.age_dirty)
+    }
+
+    pub(crate) fn on_viewport_geometry_changed(&mut self, width: f32, _height: f32) {
+        self.viewport_epoch += 1;
+        self.age_dirty = true;
+        if self.fit_width {
+            let nav_w = if self.nav_open { NAV_W } else { 0.0 };
+            let narrow = width < NARROW_BELOW;
+            let room = (width - nav_w).max(320.0);
+            let preview_w = if narrow {
+                if self.narrow_preview { room } else { 0.0 }
+            } else {
+                let editor_w = (room * self.editor_fraction.unwrap_or(0.38)).clamp(360.0, (room - 320.0).clamp(360.0, 960.0));
+                room - editor_w
+            };
+            if preview_w > PAGE_CHROME {
+                let (w, _) = self.page_geometry(1);
+                self.zoom = ((preview_w - PAGE_CHROME) / w).clamp(0.1, 4.0);
+            }
+        }
+    }
+
+    pub(crate) fn shutdown_preview(&mut self) {
+        self.preview.shutdown();
     }
 
     fn export_start(&mut self) {
@@ -1161,7 +1251,7 @@ impl App {
             return;
         }
         let stem = self.doc.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "未命名".into());
-        let answer = auto_ui_runtime::ui::dialog::save(&format!("{stem}.pdf"));
+        let answer = run_save_dialog(&format!("{stem}.pdf"));
         self.record("dialog", json!({ "kind": "export", "path": answer, "cancelled": answer.is_empty() }));
         if answer.is_empty() {
             self.close_export();
@@ -1288,7 +1378,7 @@ impl App {
                 }
             }
             PreviewEvent::Snapshot { revision, source } => {
-                if let Some((waiting, mut base)) = self.jump_waiting.take().filter(|(waiting, _)| *waiting == revision) {
+                if let Some((_waiting, mut base)) = self.jump_waiting.take().filter(|(waiting, _)| *waiting == revision) {
                     let origin = self.selected.and_then(|i| self.preview.origins().get(i).cloned());
                     if let Some(Some(range)) = origin.map(|o| o.origin) {
                         base["snapshotLate"] = json!(true);
@@ -1393,7 +1483,11 @@ impl App {
         #[cfg(windows)]
         if let Some(hwnd) = wininput::find_main_window() {
             let installed = wininput::install_counter(hwnd);
-            self.dpi = wininput::window_dpi(hwnd);
+            #[cfg(feature = "ui-age")]
+            let dpi_override = age_host::scale_override().map(|s| (s * 96.0).round() as u32);
+            #[cfg(not(feature = "ui-age"))]
+            let dpi_override: Option<u32> = None;
+            self.dpi = dpi_override.unwrap_or_else(|| wininput::window_dpi(hwnd));
             self.hwnd = Some(hwnd);
             let size = wininput::client_size(hwnd);
             self.shared.lock().map(|mut s| {
@@ -1406,12 +1500,22 @@ impl App {
     }
 
     fn poll(&mut self) {
+        let prev_display_rev = self.preview.display.as_ref().map(|d| d.revision);
         let events = self.preview.tick();
+        if !events.is_empty() {
+            self.age_dirty = true;
+        }
         for event in events {
             self.handle_event(event);
         }
+        let next_display_rev = self.preview.display.as_ref().map(|d| d.revision);
+        if next_display_rev != prev_display_rev {
+            self.viewport_epoch += 1;
+            self.age_dirty = true;
+        }
         let settled = Some((self.preview.revision, self.preview.status)).filter(|(_, s)| !s.in_progress() && *s != Status::Idle);
         if settled.is_some() && settled != self.settled {
+            self.age_dirty = true;
             self.settled = settled;
             // 新一版排版带来错误时自动展开诊断抽屉。
             if self.preview.diagnostics.iter().any(|d| d.is_error()) && !self.diag_open {
@@ -1450,21 +1554,29 @@ impl App {
         if geometry.narrow != self.was_narrow {
             self.was_narrow = geometry.narrow;
             self.nav_open = !geometry.narrow;
+            self.viewport_epoch += 1;
+            self.age_dirty = true;
             self.record("ui.narrow", json!({ "narrow": geometry.narrow, "windowW": geometry.window_w }));
         }
         let geometry = self.geometry();
         // 联动高亮绑定文档与显示修订；任一变化或显示版本失效即清除。
+        let prev_sel = self.editor_selection;
+        let prev_range = self.range_revision;
         self.editor_selection = code_editor::code_editor_selection(EDITOR_KEY);
         if self.range_revision.is_some()
             && (self.range_revision != self.current_display_revision().map(|revision| (self.doc.revision, revision))
                 || self.editor_selection.is_some()) {
             self.clear_range();
         }
+        if self.editor_selection != prev_sel || self.range_revision != prev_range {
+            self.age_dirty = true;
+        }
         let cursor = code_editor::code_editor_cursor(EDITOR_KEY);
         let caret_block = cursor.and_then(|(line, col, _)| self.linked_block(self.editor_selection, line, col))
             .filter(|_| self.preview.display_is_current());
         if caret_block != self.caret_block {
             self.caret_block = caret_block;
+            self.age_dirty = true;
             let origin = caret_block.and_then(|i| self.preview.origins().get(i));
             self.record("link.block", json!({ "cursor": cursor.map(|(l, c, _)| [l, c]), "key": origin.map(|o| o.key.clone()), "node": origin.map(|o| o.node.clone()),
                 "occurrence": origin.map(|o| o.occurrence.clone()), "page": origin.map(|o| o.page), "anchorPt": origin.map(|o| [o.x, o.y]),
@@ -1474,6 +1586,7 @@ impl App {
         let caret_heading = cursor.and_then(|(line, _, _)| self.outline.as_ref().and_then(|o| o.headings.iter().rposition(|h| h.line <= line)));
         if caret_heading != self.caret_heading {
             self.caret_heading = caret_heading;
+            self.age_dirty = true;
             let heading = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i)));
             self.record("link.heading", json!({ "cursor": cursor.map(|(l, c, _)| [l, c]), "id": heading.map(|h| h.id.clone()), "line0": heading.map(|h| h.line), "outlineRevision": self.outline.as_ref().map(|o| o.revision) }));
         }
@@ -1488,7 +1601,7 @@ impl App {
         }));
         let ui = json!({ "workspace": if self.workspace_layout { "layout" } else { "writing" }, "navOpen": self.nav_open, "navTab": if self.nav_tab_files { "files" } else { "outline" },
             "narrow": geometry.narrow, "narrowPreview": self.narrow_preview, "windowW": geometry.window_w, "navW": geometry.nav_w, "editorW": geometry.editor_w,
-            "previewX": geometry.preview_x, "previewW": geometry.preview_w, "pageIndex": self.page_index, "viewportH": self.viewport_h,
+            "previewX": geometry.preview_x, "previewW": geometry.preview_w, "pageIndex": self.page_index, "viewportH": self.viewport_h, "viewportEpoch": self.viewport_epoch,
             "caretBlock": self.caret_block.and_then(|i| self.preview.origins().get(i)).map(|o| json!({ "key": o.key, "node": o.node, "occurrence": o.occurrence, "page": o.page })),
             "caretMarkerShown": self.caret_marker_shown(), "rangeHighlight": self.range_revision.is_some(), "query": self.query,
             "editorFollow": self.editor_follow.is_some(), "caretY": code_editor::code_editor_with(EDITOR_KEY, |core| core.caret_rect()).flatten().map(|r| r.y) });
@@ -1535,6 +1648,9 @@ impl App {
 
     fn run_commands(&mut self) {
         let commands: Vec<Cmd> = std::mem::take(&mut *self.commands.lock().expect("commands"));
+        if !commands.is_empty() {
+            self.age_dirty = true;
+        }
         for command in commands {
             match command {
                 Cmd::Open(path) => self.load_document(&path),
@@ -1556,13 +1672,32 @@ impl App {
                 Cmd::OutlinePick(index) => self.on(Msg::OutlinePick(index)),
                 Cmd::Notice(index) => self.on(Msg::Notice(index)),
                 Cmd::PageClick(page, x, y) => {
+                    let rev = self.preview.display.as_ref().map(|d| d.revision);
                     self.pointer = Some((page, x, y));
+                    self.pointer_meta = Some((self.viewport_epoch, rev));
                     self.page_click(page, "command");
+                }
+                Cmd::StalePageClick {
+                    page,
+                    x,
+                    y,
+                    stale_display_revision,
+                    stale_epoch,
+                } => {
+                    self.page_click_with_binding(
+                        page,
+                        x,
+                        y,
+                        stale_epoch,
+                        stale_display_revision,
+                        "stale-command",
+                    );
                 }
                 Cmd::Zoom(zoom) => {
                     self.zoom = zoom;
                     self.fit_width = false;
-                    self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
+                    self.viewport_epoch += 1;
+                    self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "viewportEpoch": self.viewport_epoch }));
                 }
                 Cmd::FitWidth => self.on(Msg::FitWidth),
                 Cmd::PageStep(step) => self.on(Msg::PageStep(step)),
@@ -1601,8 +1736,13 @@ impl App {
                     let _ = code_editor::code_editor_with(EDITOR_KEY, |core| core.set_focused(true));
                 }
                 Cmd::Exit => {
-                    self.record("app.exit", json!({ "dirty": self.doc.is_dirty() }));
+                    self.record("app.exit", json!({ "dirty": self.doc.is_dirty(), "backend": active_backend_name() }));
                     self.preview.shutdown();
+                    #[cfg(feature = "ui-age")]
+                    if age_host::is_active() {
+                        age_host::request_exit();
+                        return;
+                    }
                     std::process::exit(0);
                 }
             }
@@ -1614,6 +1754,9 @@ impl Component for App {
     type Msg = Msg;
 
     fn on(&mut self, msg: Self::Msg) {
+        if !matches!(msg, Msg::Tick | Msg::PageMove(_, _, _)) {
+            self.age_dirty = true;
+        }
         match msg {
             Msg::Tick => {
                 self.run_commands();
@@ -1631,10 +1774,12 @@ impl Component for App {
             Msg::Zoom(delta) => {
                 self.zoom = (self.zoom * delta).clamp(0.25, 4.0);
                 self.fit_width = false;
-                self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision) }));
+                self.viewport_epoch += 1;
+                self.record("zoom", json!({ "zoom": self.zoom, "displayRevision": self.preview.display.as_ref().map(|d| d.revision), "viewportEpoch": self.viewport_epoch }));
             }
             Msg::FitWidth => {
                 self.fit_width = true;
+                self.viewport_epoch += 1;
                 let (w, _) = self.page_geometry(1);
                 if self.viewport_w > 0.0 {
                     self.zoom = ((self.viewport_w - PAGE_CHROME) / w).clamp(0.1, 4.0);
@@ -1643,10 +1788,13 @@ impl Component for App {
             Msg::Actual => {
                 self.zoom = 1.0;
                 self.fit_width = false;
+                self.viewport_epoch += 1;
             }
             Msg::PageMove(page, x, y) => {
                 self.shared.lock().map(|mut s| s.moves += 1).ok();
                 self.pointer = Some((page, x, y));
+                let rev = self.preview.display.as_ref().map(|d| d.revision);
+                self.pointer_meta = Some((self.viewport_epoch, rev));
                 self.shared.lock().map(|mut s| s.pointer = Some((page, x, y))).ok();
             }
             Msg::PageClick(page) => self.page_click(page, "mouse"),
@@ -1656,6 +1804,7 @@ impl Component for App {
                 if self.divider_dragging && !geometry.narrow && !self.workspace_layout {
                     let room = geometry.window_w - geometry.nav_w;
                     self.editor_fraction = Some((x - geometry.nav_w + DIVIDER_W / 2.0) / room);
+                    self.viewport_epoch += 1;
                     if self.fit_width {
                         let (page_width, _) = self.page_geometry(1);
                         self.zoom = ((self.geometry().preview_w - PAGE_CHROME) / page_width).clamp(0.1, 4.0);
@@ -1681,7 +1830,7 @@ impl Component for App {
                 }
             }
             Msg::OpenDialog => {
-                let answer = auto_ui_runtime::ui::dialog::open(".ad, .md");
+                let answer = run_open_dialog(".ad, .md");
                 self.record("dialog", json!({ "kind": "open", "path": answer, "cancelled": answer.is_empty() }));
                 if !answer.is_empty() {
                     self.load_document(Path::new(&answer));
@@ -1810,32 +1959,170 @@ impl Component for App {
 static SHARED: std::sync::OnceLock<Arc<Mutex<Shared>>> = std::sync::OnceLock::new();
 static COMMANDS: std::sync::OnceLock<Arc<Mutex<Vec<Cmd>>>> = std::sync::OnceLock::new();
 static EVIDENCE: std::sync::OnceLock<Option<Arc<Evidence>>> = std::sync::OnceLock::new();
+static BACKEND_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Backend {
+    Age,
+    Iced,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LaunchMode {
+    Gui {
+        backend: Backend,
+        age_scale: Option<f32>,
+        with_age: bool,
+    },
+    #[cfg_attr(not(feature = "ui-age"), allow(dead_code))]
+    AgeHost {
+        pipe: String,
+        report: PathBuf,
+        with_age: bool,
+        age_scale: Option<f32>,
+    },
+    #[cfg_attr(not(feature = "ui-age"), allow(dead_code))]
+    AgeClient {
+        pipe: String,
+        report: PathBuf,
+    },
+}
 
 fn flag(name: &str, args: &[String]) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
+pub(crate) fn parse_launch_mode(
+    args: &[String],
+    env_backend: Option<&str>,
+    windows_default_age: bool,
+) -> Result<LaunchMode, String> {
+    let age_scale = flag("--age-scale", args)
+        .map(|raw| {
+            raw.parse::<f32>()
+                .ok()
+                .filter(|s| s.is_finite() && *s >= 0.5 && *s <= 4.0)
+                .ok_or_else(|| format!("无效的 --age-scale：{raw}"))
+        })
+        .transpose()?;
+    let with_age = !args.iter().any(|a| a == "--no-age");
+    if let Some(pipe) = flag("--age-host", args) {
+        let report = flag("--report", args)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("autopub-age-host"));
+        return Ok(LaunchMode::AgeHost {
+            pipe,
+            report,
+            with_age,
+            age_scale,
+        });
+    }
+    if let Some(pipe) = flag("--age-client", args) {
+        let report = flag("--report", args)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("autopub-age-client"));
+        return Ok(LaunchMode::AgeClient { pipe, report });
+    }
+    let backend_raw = flag("--backend", args)
+        .or_else(|| env_backend.filter(|v| !v.trim().is_empty()).map(str::to_string));
+    let backend = match backend_raw.as_deref() {
+        Some("age") => Backend::Age,
+        Some("iced") => Backend::Iced,
+        Some(other) => return Err(format!("未知的 --backend / AUTOPUB_BACKEND 值：{other}（支持 age / iced）")),
+        None if windows_default_age => Backend::Age,
+        None => Backend::Iced,
+    };
+    Ok(LaunchMode::Gui {
+        backend,
+        age_scale,
+        with_age,
+    })
+}
+
+pub(crate) fn validate_frame_binding(
+    event_epoch: u64,
+    event_display_rev: Option<u64>,
+    current_epoch: u64,
+    current_display_rev: Option<u64>,
+) -> Result<(), &'static str> {
+    if current_display_rev.is_none() {
+        return Err("no-display");
+    }
+    if event_display_rev != current_display_rev {
+        return Err("stale-display-revision");
+    }
+    if event_epoch != current_epoch {
+        return Err("stale-viewport-epoch");
+    }
+    Ok(())
+}
+
+fn active_backend_name() -> &'static str {
+    BACKEND_NAME.get().map(String::as_str).unwrap_or("iced")
+}
+
+pub(crate) fn record_host_event(kind: &str, data: Value) {
+    if let Some(Some(evidence)) = EVIDENCE.get() {
+        evidence.log(kind, data.clone());
+    }
+    if let Some(shared) = SHARED.get() {
+        shared
+            .lock()
+            .map(|mut s| s.events.push(json!({ "kind": kind, "data": data })))
+            .ok();
+    }
+}
+
+fn run_open_dialog(filter: &str) -> String {
+    #[cfg(feature = "ui-age")]
+    if let Some(ans) = age_host::open_dialog_via_host(filter) {
+        return ans;
+    }
+    auto_ui_runtime::ui::dialog::open(filter)
+}
+
+fn run_save_dialog(default_name: &str) -> String {
+    #[cfg(feature = "ui-age")]
+    if let Some(ans) = age_host::save_dialog_via_host(default_name) {
+        return ans;
+    }
+    auto_ui_runtime::ui::dialog::save(default_name)
+}
+
+fn ensure_auto_session(backend: &str, age_cap: Option<&str>) {
+    let _ = BACKEND_NAME.set(backend.to_string());
+    EVIDENCE.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        let out = flag("--out", &args).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let evidence = Evidence::create(&out.join("events.jsonl")).ok().map(Arc::new);
+        if let Some(evidence) = &evidence {
+            evidence.log(
+                "app.start",
+                json!({
+                    "args": args,
+                    "pid": std::process::id(),
+                    "backend": active_backend_name(),
+                    "ageCapability": age_cap,
+                }),
+            );
+        }
+        if args.iter().any(|a| a == "--auto") {
+            let shared = Arc::clone(SHARED.get_or_init(Default::default));
+            let commands = Arc::clone(COMMANDS.get_or_init(Default::default));
+            let evidence = evidence.clone();
+            let stage = flag("--stage", &args).unwrap_or_else(|| "main".into());
+            std::thread::Builder::new()
+                .name("autopub-app-script".into())
+                .spawn(move || script::run(shared, commands, evidence, out.clone(), &stage))
+                .expect("spawn script thread");
+        }
+        evidence
+    });
+}
+
 impl Default for App {
     fn default() -> Self {
-        EVIDENCE.get_or_init(|| {
-            let args: Vec<String> = std::env::args().collect();
-            let out = flag("--out", &args).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-            let evidence = Evidence::create(&out.join("events.jsonl")).ok().map(Arc::new);
-            if let Some(evidence) = &evidence {
-                evidence.log("app.start", json!({ "args": args, "pid": std::process::id() }));
-            }
-            if args.iter().any(|a| a == "--auto") {
-                let shared = Arc::clone(SHARED.get_or_init(Default::default));
-                let commands = Arc::clone(COMMANDS.get_or_init(Default::default));
-                let evidence = evidence.clone();
-                let stage = flag("--stage", &args).unwrap_or_else(|| "main".into());
-                std::thread::Builder::new()
-                    .name("autopub-app-script".into())
-                    .spawn(move || script::run(shared, commands, evidence, out.clone(), &stage))
-                    .expect("spawn script thread");
-            }
-            evidence
-        });
+        ensure_auto_session(active_backend_name(), None);
         let mut app = App {
             doc: DocumentState::new_untitled(),
             presets: PresetsFile::defaults(),
@@ -1848,6 +2135,7 @@ impl Default for App {
             export_save_focused: false,
             export_focus_request: None,
             export_focus_epoch: Arc::new(AtomicU64::new(0)),
+            age_export_focus_target: None,
             notice: None,
             zoom: 1.0,
             fit_width: false,
@@ -1859,6 +2147,9 @@ impl Default for App {
             scroll_px_per_unit: 1.5,
             viewport_w: 0.0,
             pointer: None,
+            pointer_meta: None,
+            viewport_epoch: 1,
+            age_dirty: true,
             selected: None,
             caret_block: None,
             caret_heading: None,
@@ -1903,7 +2194,8 @@ impl Default for App {
 
 /// 启动入口：`main.rs` 调用。
 pub fn main() -> auto_ui_runtime::ui::AppResult<()> {
-    if std::env::args().any(|a| a == "--dpi-unaware") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--dpi-unaware") {
         eprintln!("dpi-unaware={}", wininput::set_dpi_unaware());
     }
     if let Ok(filter) = std::env::var("AUTOPUB_LOG") {
@@ -1915,5 +2207,132 @@ pub fn main() -> auto_ui_runtime::ui::AppResult<()> {
     style::theme::set_dark_mode(false);
     style::theme::set_accent_name("emerald");
     code_editor::set_theme_source(false, "emerald");
-    auto_ui_runtime::ui::iced::run_app_with_title::<App>(Some("AutoPub"))
+
+    let env_backend = std::env::var("AUTOPUB_BACKEND").ok();
+    let mode = parse_launch_mode(
+        &args,
+        env_backend.as_deref(),
+        cfg!(all(windows, feature = "ui-age")),
+    )?;
+    match mode {
+        LaunchMode::Gui {
+            backend: Backend::Age,
+            age_scale,
+            with_age,
+        } => {
+            ensure_auto_session("age", Some("age/static-scene/1"));
+            #[cfg(feature = "ui-age")]
+            {
+                return age_host::run_embedded(age_scale, with_age);
+            }
+            #[cfg(not(feature = "ui-age"))]
+            {
+                let _ = (age_scale, with_age);
+                Err("此构建未启用 ui-age 特性".into())
+            }
+        }
+        LaunchMode::Gui {
+            backend: Backend::Iced,
+            ..
+        } => {
+            ensure_auto_session("iced", None);
+            auto_ui_runtime::ui::iced::run_app_with_title::<App>(Some("AutoPub"))
+        }
+        LaunchMode::AgeHost {
+            pipe,
+            report,
+            with_age,
+            age_scale,
+        } => {
+            #[cfg(feature = "ui-age")]
+            {
+                return age_host::run_standalone_host(&pipe, &report, with_age, age_scale);
+            }
+            #[cfg(not(feature = "ui-age"))]
+            {
+                let _ = (pipe, report, with_age, age_scale);
+                Err("此构建未启用 ui-age 特性".into())
+            }
+        }
+        LaunchMode::AgeClient { pipe, report } => {
+            ensure_auto_session("age-client", Some("age/static-scene/1"));
+            #[cfg(feature = "ui-age")]
+            {
+                return age_host::run_standalone_client(&pipe, &report);
+            }
+            #[cfg(not(feature = "ui-age"))]
+            {
+                let _ = (pipe, report);
+                Err("此构建未启用 ui-age 特性".into())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_binding_rejects_stale_epoch_and_display_revision() {
+        assert_eq!(validate_frame_binding(3, Some(2), 3, Some(2)), Ok(()));
+        assert_eq!(
+            validate_frame_binding(2, Some(2), 3, Some(2)),
+            Err("stale-viewport-epoch")
+        );
+        assert_eq!(
+            validate_frame_binding(3, Some(1), 3, Some(2)),
+            Err("stale-display-revision")
+        );
+        assert_eq!(
+            validate_frame_binding(1, Some(1), 1, None),
+            Err("no-display")
+        );
+    }
+
+    #[test]
+    fn launch_mode_selection_respects_flags_env_and_windows_default() {
+        let empty: Vec<String> = vec!["auto-pub".into()];
+        assert_eq!(
+            parse_launch_mode(&empty, None, true).unwrap(),
+            LaunchMode::Gui {
+                backend: Backend::Age,
+                age_scale: None,
+                with_age: true,
+            }
+        );
+        assert_eq!(
+            parse_launch_mode(&empty, Some("iced"), true).unwrap(),
+            LaunchMode::Gui {
+                backend: Backend::Iced,
+                age_scale: None,
+                with_age: true,
+            }
+        );
+        let flag_iced: Vec<String> = vec!["auto-pub".into(), "--backend".into(), "iced".into()];
+        assert_eq!(
+            parse_launch_mode(&flag_iced, Some("age"), true).unwrap(),
+            LaunchMode::Gui {
+                backend: Backend::Iced,
+                age_scale: None,
+                with_age: true,
+            }
+        );
+        let scaled: Vec<String> = vec![
+            "auto-pub".into(),
+            "--backend".into(),
+            "age".into(),
+            "--age-scale".into(),
+            "1.25".into(),
+        ];
+        assert_eq!(
+            parse_launch_mode(&scaled, None, false).unwrap(),
+            LaunchMode::Gui {
+                backend: Backend::Age,
+                age_scale: Some(1.25),
+                with_age: true,
+            }
+        );
+        assert!(parse_launch_mode(&["auto-pub".into(), "--backend".into(), "unknown".into()], None, true).is_err());
+    }
 }

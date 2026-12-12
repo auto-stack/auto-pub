@@ -66,6 +66,14 @@ mod imp {
     pub static SEEN_LEAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     static CTRL_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static SHIFT_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static SUBCLASS_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+    pub fn active_modifiers() -> (bool, bool) {
+        (
+            CTRL_ARMED.load(std::sync::atomic::Ordering::SeqCst),
+            SHIFT_ARMED.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
 
     unsafe extern "system" fn subclass_proc(window: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
         match msg {
@@ -110,9 +118,16 @@ mod imp {
         result
     }
 
-    /// 给窗口过程装钩子（须在窗口所属线程调用），返回是否成功。
+    /// 给窗口过程装钩子（须在窗口所属线程调用），对同一窗口幂等，返回是否成功。
     pub fn install_counter(raw: isize) -> bool {
-        unsafe { SetWindowSubclass(hwnd(raw), Some(subclass_proc), 1, 0) }.as_bool()
+        if raw != 0 && SUBCLASS_HWND.load(std::sync::atomic::Ordering::SeqCst) == raw {
+            return true;
+        }
+        let ok = unsafe { SetWindowSubclass(hwnd(raw), Some(subclass_proc), 1, 0) }.as_bool();
+        if ok && raw != 0 {
+            SUBCLASS_HWND.store(raw, std::sync::atomic::Ordering::SeqCst);
+        }
+        ok
     }
 
     /// 投递一组 Ctrl 组合键：置位线程键盘状态的 Ctrl，再投递按键。
@@ -341,7 +356,7 @@ mod imp {
         }
         let clicked = button_with_id(dialog, id).is_some_and(|button| unsafe { SendMessageW(button, BM_CLICK, WPARAM(0), LPARAM(0)) }.0 == 0);
         if attached {
-            unsafe { AttachThreadInput(me, thread, false) };
+            unsafe { let _ = AttachThreadInput(me, thread, false); };
         }
         if clicked { format!("clicked-{id}") } else { format!("button-{id}-missing") }
     }
@@ -602,6 +617,9 @@ pub mod imp {
     pub fn post_enter(_: isize) {}
     pub fn install_counter(_: isize) -> bool {
         false
+    }
+    pub fn active_modifiers() -> (bool, bool) {
+        (false, false)
     }
     pub fn post_ctrl_key(_: isize, _: u16) {}
     pub fn post_shift_keys(_: isize, _: &[u16]) {}

@@ -43,6 +43,7 @@
 
 | O-07 | auto-ui | Linux（WSL2 Ubuntu 22.04 / WSLg）上 auto-pub 启动后约 2～3 秒以退出码 0 自行结束，stderr 打印三行 `Io error: Broken pipe (os error 32)`；先后 10 次启动（不带旁车 5 次、带旁车 5 次）中 6 次如此，其余存活到时限。窗口已创建（标题 AutoPub，1280×800，Wayland）。 | `auto-pub` 的 release 二进制直接启动，输出到文件，看退出时间与 stderr；记录见 [005 结果](005-results.md) 第 12 节。 | 消息来自窗口后端，auto-pub 没有输出。尚未在真实 Linux 桌面上复现，可能是 WSLg 特有；复现后再决定取修复号。005 T-06 后发现。 |
 | O-08 | auto-down | 新检出的源码缺少未入库的构建产物：`prototypes/publishing/host/doc-parse.mjs` 引用 `packages/engine/dist/parser.js`，直接运行会话时文档解析不可用。 | 干净检出后 `node --test tests/session.test.mjs`（auto-pub 侧）只过 1 / 6；执行 `pnpm install --frozen-lockfile` 与 `pnpm --filter @autodown/engine build` 后 6 / 6。 | 发布原型的 README 写明需要先构建引擎，或在 `fetch` 类准备脚本里带上这一步。另外 `scripts/fetch-typst.mjs` 回落失败后打印「failed」但退出码为 0。005 Linux 验证发现。 |
+| O-09 | auto-ui | AGE `AgeRenderHost` 构造固定窗口逻辑尺寸且不暴露 `resize` 接口，另 RenderQueue 默认位图上传预算为 `8 MiB/s`（多页 PNG 首帧超过上限触发回滚重试），`HeadlessFrameSource::poll_tick` 在无实质改动时也每拍推进 `rev`，且 `bitmap_cache_put` 为 `pub(crate)`。 | `auto-pub` 接入 AGE 工作区时改由公开的 `SurfaceRuntime` + `WindowTarget` 承载可缩放宿主，客户端经 RenderQueue `BitmapReady` 上传位图，对 `HeadlessFrameSource` 包装脏门控并设置 `set_upload_budget_bytes_per_window(128 * 1024 * 1024)`；见 [007 结果](007-results.md)。 | 上游文件：`age_render_host.rs:34-75`、`headless.rs:247` / `1593`、`broker_surface.rs:173`。若后续统一收口，可由 `auto-ui` 为 `AgeRenderHost` 增加 `resize` 与按帧预算配置。007 T-01/T-02 发现。 |
 
 ## 需要人工完成的验证
 
