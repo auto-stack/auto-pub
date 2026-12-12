@@ -1,6 +1,6 @@
 # 原生论文工作区规范
 
-适用范围：AutoPub 阶段 1 的原生界面（Windows 默认为 AGE RenderQueue + `SurfaceRuntime` 窗口宿主，保留 `--backend iced` 对照/回退）。来源为 [PLAN-005](../plans/archived/005-native-ui-design-alignment.md) 与 [PLAN-007](../plans/007-age-native-workspace.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md) 与 [007 结果](../plans/evidence/007-results.md)。
+适用范围：AutoPub 阶段 1 的原生界面（Windows 默认为 AGE RenderQueue + `SurfaceRuntime` 窗口宿主，保留 `--backend iced` 对照/回退）。来源为 [PLAN-005](../plans/archived/005-native-ui-design-alignment.md) 与 [PLAN-007](../plans/archived/007-age-native-workspace.md) 的 SD-01、SD-02；规则的实测依据见 [005 结果](../plans/evidence/005-results.md) 与 [007 结果](../plans/evidence/007-results.md)。
 
 ## SD-01 工作区与视口
 

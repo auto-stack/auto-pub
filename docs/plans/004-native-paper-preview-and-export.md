@@ -54,4 +54,4 @@ affects: [auto-pub]
 
 AP-01 的 IME 提交撤销已通过事件回归，微软拼音移出支持范围。AP-02～AP-05 沿用既有原生证据。T-05 仍有长稿性能与真实 Linux 桌面验证待收口。 [004 结果](evidence/004-results.md) · [PLAN-166 消费验收](evidence/ime-undo-166.md)
 
-004 的 Windows 原生流程作为迁移对照。ACE 出版执行、AGE 渲染以及默认入口的双引擎工作流分别由后续计划验收。 [PLAN-006 ACE 出版](archived/006-ace-publishing-runtime.md) · [PLAN-007 AGE 工作区](007-age-native-workspace.md)
+004 的 Windows 原生流程作为迁移对照。ACE 出版执行、AGE 渲染以及默认入口的双引擎工作流分别由后续计划验收。 [PLAN-006 ACE 出版](archived/006-ace-publishing-runtime.md) · [PLAN-007 AGE 工作区](archived/007-age-native-workspace.md)

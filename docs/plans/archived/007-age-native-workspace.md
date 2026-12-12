@@ -1,13 +1,14 @@
 ---
 plan_id: PLAN-007
-status: drafting
+status: archived
 feature_name: age-native-workspace
 author: [codex]
 created_at: 2026-12-10
-updated_at: 2026-12-10
-plan_revision: 1
-current_step: 0
+updated_at: 2026-12-12
+plan_revision: 2
+current_step: 4
 total_steps: 4
+execution_done: true
 depends_on: []
 affects: [auto-pub, auto-ui]
 supersedes_spec_components: [docs/design.md, docs/specs/native-paper-workspace.md]
@@ -19,7 +20,7 @@ touched_goals: []
 
 ## 0. 变更摘要
 
-从 Windows 原生预览探针验证 AGE 渲染与输入，接入论文工作区，通过与 006 的 ACE 出版联合验收后切换 Windows 默认路径。复用既有文件、版式和出版会话。 [设计](../design.md#5-文件版本与应用边界) · [迁移路线](../roadmap.md#ace-与-age-适配)
+从 Windows 原生预览探针验证 AGE 渲染与输入，接入论文工作区，通过与 006 的 ACE 出版联合验收后切换 Windows 默认路径。复用既有文件、版式和出版会话。 [设计](../../design.md#5-文件版本与应用边界) · [迁移路线](../../roadmap.md#ace-与-age-适配)
 
 ## 1. 目标
 
@@ -35,7 +36,7 @@ Windows x64、Rust、AutoUI Runtime、AGE SurfaceRuntime、RenderQueue 原生窗
 
 ## 4. 需求分析与背景调查
 
-规划基线为 AutoPub `75105df`、AutoUI `d50a3ac3`。PLAN-169 的 `age_renderqueue` example 已验证单应用会话、静态网格合成、指针回传与关闭回收。生产工作区仍需验证页图纹理、实际焦点与编辑控件能力。001、004、005 的 Rust／Iced 实测提供几何、输入、诊断和导出的对照。G-01 仍跟踪现有 Rust 入口的程序化滚动，T-01 核实 AGE 可用的视口操作接口。 [上游 AGE 规范](../../../auto-ui/docs/specs/runtime/age-renderqueue.md) · [PLAN-169 交付](../../../auto-ui/docs/reports/169-age-renderqueue-standalone-renderhost.md) · [AutoPub 005 证据](evidence/005-results.md)
+规划基线为 AutoPub `75105df`、AutoUI `d50a3ac3`。PLAN-169 的 `age_renderqueue` example 已验证单应用会话、静态网格合成、指针回传与关闭回收。生产工作区仍需验证页图纹理、实际焦点与编辑控件能力。001、004、005 的 Rust／Iced 实测提供几何、输入、诊断和导出的对照。G-01 仍跟踪现有 Rust 入口的程序化滚动，T-01 核实 AGE 可用的视口操作接口。 [上游 AGE 规范](../../../../auto-ui/docs/specs/runtime/age-renderqueue.md) · [PLAN-169 交付](../../../../auto-ui/docs/reports/169-age-renderqueue-standalone-renderhost.md) · [AutoPub 005 证据](../evidence/005-results.md)
 
 ## 5. 详细设计
 
@@ -48,8 +49,8 @@ Windows x64、Rust、AutoUI Runtime、AGE SurfaceRuntime、RenderQueue 原生窗
 
 | delta_id | 位置 | 交付后记录的规则 | 验收 |
 | --- | --- | --- | --- |
-| SD-01 | [设计 §5](../design.md#5-文件版本与应用边界) | Windows 默认窗口走已验 AGE 路径，记录宿主身份、先决能力与失败行为。 | AC-01、AC-04 |
-| SD-02 | [原生论文工作区规范](../specs/native-paper-workspace.md) | 说明 AGE 下的帧身份、视口坐标、焦点与回收约束，并保持来源和导出契约。 | AC-02、AC-03 |
+| SD-01 | [设计 §5](../../design.md#5-文件版本与应用边界) | Windows 默认窗口走已验 AGE 路径，记录宿主身份、先决能力与失败行为。 | AC-01、AC-04 |
+| SD-02 | [原生论文工作区规范](../../specs/native-paper-workspace.md) | 说明 AGE 下的帧身份、视口坐标、焦点与回收约束，并保持来源和导出契约。 | AC-02、AC-03 |
 
 交付时更新路线中的 AGE 状态及 README 的依赖和启动说明。T-01 发现的上游缺口须以可复现证据归属，批准和交付记录由责任仓库维护。
 
@@ -77,14 +78,16 @@ Windows x64、Rust、AutoUI Runtime、AGE SurfaceRuntime、RenderQueue 原生窗
 
 独立计划工作树使用分支 `codex/pub-007-age-workspace`。T-01 可在 006 开始时并行执行，独立探针可复用已验出版产物或出版路径。T-04 需要 006 的最终通过证据。
 
-- [ ] T-01 验证 AGE 页图探针和能力边界。Work 按 V-01 确认可用的窗口、页图纹理、输入、编辑、对话框和滚动接口。若关键能力缺失，记录双路径对照和上游修复条件，T-02 依实际交付版本继续。关联 AC-01。
-- [ ] T-02 在保有对照入口时完成工作区接入。Work，依赖 T-01 的可用接口。将 AGE 入口接到现有 `app.rs`、`app_view.rs`、`anchors.rs` 与会话状态，完成帧、视口、输入、诊断和资源回收。关联 AC-02、AC-03。
-- [ ] T-03 验证原生交互。Work，依赖 T-02。按 V-02、V-03 核对三档 DPI、焦点、对话框、旧帧拒绝及新会话重开，保留终审核对的证据。关联 AC-02、AC-03。
-- [ ] T-04 联合复验与默认切换。Work，依赖 T-03 通过和 006 的 ACE 交付。先在双引擎候选入口完成 V-04，再切换 Windows 默认路径。终审复验冻结提交的 V-02～V-04 和 SD-01、SD-02。关联 AC-04。
+- [x] T-01 验证 AGE 页图探针和能力边界。`auto-pub-age-probe`（release，SHA-256 `8b094d31532c890a40059ce3e9c02ca8b52998dbe6bd147778b0b12b4ba47d67`）在 `full`、`no-age` 与 `no-pointer` 三项通过，清理了 `poll_tick`、`128 MiB/s` 上传预算、键盘事件与关窗时序 5 项根因，上游发现记为 [O-09](../evidence/upstream-gaps.md#观察)。见 [007 结果 §1](../evidence/007-results.md)。关联 AC-01。
+- [x] T-02 在保有对照入口时完成工作区接入。已接入 [age_host.rs](../../../crates/auto-pub/src/age_host.rs)（`SurfaceRuntime` + RenderQueue 宿主 `HostRunner` 与 `AgeAppSource`）、[app.rs](../../../crates/auto-pub/src/app.rs)（`validate_frame_binding`、主线程对话框桥接与默认切换）、[wininput.rs](../../../crates/auto-pub/src/wininput.rs)（`active_modifiers`）与 [app_script.rs](../../../crates/auto-pub/src/app_script.rs)（`stage_age_v02`），并保留 `--backend iced` / `AUTOPUB_BACKEND=iced` 对照路径。见 [007 结果 §2](../evidence/007-results.md#2-t-02-age-工作区接入与全量测试2026-12-12)。关联 AC-02、AC-03。
+- [x] T-03 验证原生交互。已完成 V-02 六组 DPI/倍率测试（`--dpi-unaware` 96 DPI / `1.0x`、本机原生 216 DPI / `2.25x`、`--age-scale 1.25` / `1.5`）、V-03 单进程全阶段（`main`、`v02`～`v05`、`crash → recover`、`crash → discard`）、双进程生命周期（`normal`、`kill-client`、`kill-host`、`reopen`、`--no-age`）与 `--backend iced` 对照（均 `releasedTargets: 0`）。见 [007 结果 §3～§4](../evidence/007-results.md#3-t-03-v-02-dpi倍率与几何实测)。关联 AC-02、AC-03。
+- [x] T-04 联合复验与默认切换。已在受审实现 `7b2023d` 上切换 Windows 默认入口为 AGE 并通过 V-04 联合验收（不传 `--backend`：`backend="age"`, `age/static-scene/1`, `autoEngine="ace"`, AP-01～05 与 PDF 导出一致性/`tests/pdfgeom.py` 全通过, `releasedTargets: 0`）、`cargo test --release --offline -j 2` 35/35 与 `tests/session.test.mjs` 8/8，完成 SD-01／SD-02／路线／README 更新与终审收口。见 [007 结果 §5～§6](../evidence/007-results.md#5-t-04-v-04-windows-默认入口-ace--age-联合验收) · [终审记录](../../reviews/007-age-native-workspace.md) · [交付报告](../../reports/007-age-native-workspace.md)。关联 AC-04、SD-01、SD-02。
 
 ## 9. 复审记录
 
 2026-12-10 册立 r1。用户授权规划 ACE／AGE 适配。`stage: new`，`outcome: pass`（草案就绪），`next: work` 从 T-01 开始。交付验收均待执行。
+
+2026-12-12 `review_scope: final`，`outcome: pass`（受审实现 `7b2023d`，release `auto-pub.exe` SHA-256 `b5ab4115f89eaf81baf178f0503003140622c3e694aa8e525a77fd160a09ee09`）。V-01～V-04 全部通过：`cargo test --release --offline -j 2` **35 / 35 通过**，`node --test --test-concurrency=1 tests/session.test.mjs` **8 / 8 通过**，SD-01／SD-02／路线／README／[O-09](../evidence/upstream-gaps.md#观察) 已落盘且 280 条相对链接零断链。遵守工作区约束，未修改 Windows 系统“设置”全局缩放；100%、125%、150% 及原生 225%（216 DPI）通过 `--dpi-unaware`、`--age-scale 1.25 / 1.5` 与原生高 DPI 实测闭合。见 [终审记录](../../reviews/007-age-native-workspace.md) · [交付报告](../../reports/007-age-native-workspace.md)。
 
 ## 10. 待澄清事项
 

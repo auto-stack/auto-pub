@@ -1,6 +1,6 @@
 # PLAN-007 结果
 
-工作树 `D:/autostack/.wt/pub-007/auto-pub`（同级仓库通过目录联接指向当前主检出），分支 `plan-007-age-workspace`，基线为 `main`（`b1644fe`，含 PLAN-006 ACE 交付）。暂存目录 `D:/autostack/plan-artifacts/plan-007/`。 [计划](../007-age-native-workspace.md)
+工作树 `D:/autostack/.wt/pub-007/auto-pub`（同级仓库通过目录联接指向当前主检出），分支 `plan-007-age-workspace`，基线为 `main`（`b1644fe`，含 PLAN-006 ACE 交付）。暂存目录 `D:/autostack/plan-artifacts/plan-007/`。 [计划](../archived/007-age-native-workspace.md) · [终审](../../reviews/007-age-native-workspace.md) · [交付报告](../../reports/007-age-native-workspace.md)
 
 ## 1. T-01 AGE 页图探针（2026-12-10 ~ 2026-12-12，V-01）
 

@@ -21,9 +21,9 @@ Windows 工作台的图稿对齐、单块双向定位、版式切换、诊断恢
 | 计划 | 交付 | 开工顺序与通过条件 |
 | --- | --- | --- |
 | [006 ACE 出版模板执行迁移](plans/archived/006-ace-publishing-runtime.md) | 当前 ACE 为 Windows 论文工作区执行模板，交付双栏、单栏的真实页图及同版本 PDF。 | 已在当前 4 页 `paper.ad` 范围内完成 V-01～V-04 终审并切为默认 ACE（`auto-down` `5133132` 已合入 `master`）；多页上限记为 G-05／G-06 另行跟踪。 |
-| [007 AGE 原生论文工作区适配](plans/007-age-native-workspace.md) | 真实页图在 AGE 窗口呈现，原生工作区通过 DPI/倍率、写作、定位、诊断、生命周期与双引擎联验。 | 已完成 V-01～V-04 实测并切换 Windows 默认入口为 AGE；待最终复审归档并确认是否需额外切换系统设置 125%/150% DPI。 |
+| [007 AGE 原生论文工作区适配](plans/archived/007-age-native-workspace.md) | 真实页图在 AGE 窗口呈现，原生工作区通过 DPI/倍率、写作、定位、诊断、生命周期与双引擎联验。 | 已完成 V-01～V-04 终审归档并切为 Windows 默认 AGE 入口（`--dpi-unaware` / `--age-scale 1.25,1.5` / 216 DPI 验证）；Iced 保留为显式对照与回退。 |
 
-`006` 已按当前范围归档，`007` 已完成工作区接入、双进程生命周期及默认 ACE+AGE 联合验收（保留 `--backend iced` / `AUTOPUB_BACKEND=iced` 作为对照回退）。现有 AutoVM 出版保留显式对照。AutoDown PLAN-088 跟踪长稿模板性能，真实 Linux 桌面继续由 004 跟踪。 [既有上游缺口](plans/evidence/upstream-gaps.md) · [006 结果](plans/evidence/006-results.md) · [007 结果](plans/evidence/007-results.md)
+`006`、`007` 均已按当前范围终审归档，Windows 默认入口现由 ACE 出版 + AGE 渲染联合运行（保留 `AUTOPUB_AUTO_ENGINE=legacy` 与 `--backend iced` / `AUTOPUB_BACKEND=iced` 作为对照回退）。AutoDown PLAN-088 跟踪长稿模板性能，真实 Linux 桌面继续由 004 跟踪。 [既有上游缺口](plans/evidence/upstream-gaps.md) · [006 结果](plans/evidence/006-results.md) · [007 结果](plans/evidence/007-results.md)
 
 ## 可并行的跨仓任务
 
