@@ -50,6 +50,10 @@ const DEFAULT_HEIGHT: f32 = 800.0;
 
 static AGE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+// Opt-in only for the embedded visual replay. Match the submitted revision
+// before capturing so an older frame cannot serve as typing evidence.
+pub(super) static VISUAL_CAPTURE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static VISUAL_REV: AtomicU64 = AtomicU64::new(u64::MAX);
 static DIALOG_TX: std::sync::OnceLock<Mutex<Option<mpsc::Sender<DialogRequest>>>> =
     std::sync::OnceLock::new();
 static SCALE_OVERRIDE: std::sync::OnceLock<Mutex<Option<f32>>> = std::sync::OnceLock::new();
@@ -540,6 +544,12 @@ impl FrameSource for AgeAppSource {
 
     fn render_frame_v2(&mut self) -> DisplayList {
         self.bitmap_followup = false;
+        if VISUAL_CAPTURE.get().is_some()
+            && self.ui.component().writing.visual()
+            && self.ui.component().doc.is_dirty()
+        {
+            let _ = VISUAL_REV.compare_exchange(u64::MAX, self.rev, Ordering::Relaxed, Ordering::Relaxed);
+        }
         let display_rev = self
             .ui
             .component()
@@ -899,7 +909,11 @@ impl HostRunner {
         if after == before {
             return Ok(());
         }
-        let should_capture = !live.first_frame_logged
+        let visual = VISUAL_CAPTURE.get().filter(|_| {
+            let wanted = VISUAL_REV.load(Ordering::Relaxed);
+            wanted != 0 && wanted <= revision
+        });
+        let should_capture = visual.is_some() || !live.first_frame_logged
             || (!live.first_image_frame_logged && image_ops >= 2)
             || (image_ops != live.last_recorded_image_ops && image_ops >= 2);
         if should_capture {
@@ -911,7 +925,15 @@ impl HostRunner {
             let sha = live
                 .renderer
                 .capture_window()
-                .map(|(s, _, _, _)| s)
+                .map(|(s, png, _, _)| {
+                    if let Some(path) = visual {
+                        if std::fs::File::create_new(path).and_then(|mut file|
+                            std::io::Write::write_all(&mut file, &png)).is_ok() {
+                            VISUAL_REV.store(0, Ordering::Relaxed);
+                        }
+                    }
+                    s
+                })
                 .unwrap_or_default();
             live.last_png_sha = Some(sha.clone());
             let phys = live.window.inner_size();
@@ -927,6 +949,7 @@ impl HostRunner {
                 "physicalSize": [phys.width, phys.height],
                 "device": device_report,
                 "targetPngSha256": sha,
+                "visualSnapshot": visual.is_some() && VISUAL_REV.load(Ordering::Relaxed) == 0,
             });
             self.note("age.frame", data);
         }

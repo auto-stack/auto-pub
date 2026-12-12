@@ -217,13 +217,19 @@ fn stage_visual(ctx: &Ctx) {
         return ctx.abort("fixture write failed");
     }
     drop(file);
+    #[cfg(feature = "ui-age")]
+    if age_host::is_active() {
+        let _ = age_host::VISUAL_CAPTURE.set(ctx.out.join("visual.png"));
+    }
     ctx.command(Cmd::Open(path.clone()));
     if !wait(&ctx.shared, |s| s.editor_text == original, 1200) { return ctx.abort("open") }
     let starts_visual = get(&ctx.shared, |s| !s.state["visual"].is_null());
     if !starts_visual {
         ctx.command(Cmd::SwitchEditor);
     }
-    if !wait(&ctx.shared, |s| s.state["visual"]["blocks"].as_u64() == Some(3), 1400) {
+    let age = active_backend_name() == "age";
+    if !wait(&ctx.shared, |s| s.state["visual"]["blocks"].as_u64() == Some(3)
+        && (!age || s.events.iter().any(|e| e["kind"] == "age.frame")), 6000) {
         return ctx.abort("native blocks not laid out");
     }
     let (hwnd, scale) = get(&ctx.shared, |s| (s.hwnd.unwrap(), s.dpi as f32 / 96.));
@@ -240,12 +246,19 @@ fn stage_visual(ctx: &Ctx) {
     if changed.len() != original.len()+1 || changed.replace(['q','Q'],"") != original {
         return ctx.abort("unexpected edit");
     }
-    ctx.shot("visual.png");
-    wininput::post_key(hwnd, 0x5A, true);
+    if age {
+        if !wait(&ctx.shared, |s| s.events.iter().any(|e| e["kind"] == "age.frame"
+            && e["data"]["visualSnapshot"] == true), 3200) {
+            return ctx.abort("typed frame not presented");
+        }
+    } else {
+        ctx.shot("visual.png");
+    }
+    wininput::post_ctrl_key(hwnd, 0x5A);
     if !wait(&ctx.shared, |s| s.editor_text == original, 700) { return ctx.abort("undo") }
     ctx.command(Cmd::SwitchEditor);
     if !wait(&ctx.shared, |s| s.state["visual"].is_null(), 700) { return ctx.abort("source switch") }
-    wininput::post_key(hwnd, 0x59, true);
+    wininput::post_ctrl_key(hwnd, 0x59);
     if !wait(&ctx.shared, |s| s.editor_text == changed, 700) { return ctx.abort("redo") }
     ctx.command(Cmd::Save);
     if !wait(&ctx.shared, |s| s.state["dirty"] == false, 750) { return ctx.abort("save") }
