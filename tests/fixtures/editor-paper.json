@@ -1,0 +1,360 @@
+{
+  "sourceHash": "c1b9cde52d1f24d55dcdf6a7986511abc2b96f7a83c9b0a310905176f1d3b1dc",
+  "revision": 1,
+  "pages": [
+    {
+      "number": 1,
+      "width": 595.2755737304688,
+      "height": 841.8897705078125
+    },
+    {
+      "number": 2,
+      "width": 595.2755737304688,
+      "height": 841.8897705078125
+    },
+    {
+      "number": 3,
+      "width": 595.2755737304688,
+      "height": 841.8897705078125
+    },
+    {
+      "number": 4,
+      "width": 595.2755737304688,
+      "height": 841.8897705078125
+    }
+  ],
+  "origins": [
+    {
+      "key": "0",
+      "node": "sec-intro",
+      "occurrence": "sec-intro",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 9,
+        "start": {
+          "utf16": 208,
+          "utf8": 490
+        },
+        "end": {
+          "utf16": 236,
+          "utf8": 522
+        }
+      },
+      "page": 2,
+      "x": 62.36,
+      "y": 62.36
+    },
+    {
+      "key": "4",
+      "node": "sec-related",
+      "occurrence": "sec-related",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 15,
+        "start": {
+          "utf16": 501,
+          "utf8": 1161
+        },
+        "end": {
+          "utf16": 533,
+          "utf8": 1201
+        }
+      },
+      "page": 2,
+      "x": 62.36,
+      "y": 229.73
+    },
+    {
+      "key": "8",
+      "node": "sec-method",
+      "occurrence": "sec-method",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 25,
+        "start": {
+          "utf16": 734,
+          "utf8": 1732
+        },
+        "end": {
+          "utf16": 757,
+          "utf8": 1759
+        }
+      },
+      "page": 2,
+      "x": 62.36,
+      "y": 423.35
+    },
+    {
+      "key": "9",
+      "node": "sec-time",
+      "occurrence": "sec-time",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 27,
+        "start": {
+          "utf16": 759,
+          "utf8": 1761
+        },
+        "end": {
+          "utf16": 786,
+          "utf8": 1796
+        }
+      },
+      "page": 2,
+      "x": 62.36,
+      "y": 450.42
+    },
+    {
+      "key": "11",
+      "node": "sec-calib",
+      "occurrence": "sec-calib",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 31,
+        "start": {
+          "utf16": 876,
+          "utf8": 2058
+        },
+        "end": {
+          "utf16": 914,
+          "utf8": 2104
+        }
+      },
+      "page": 2,
+      "x": 62.36,
+      "y": 534.41
+    },
+    {
+      "key": "18",
+      "node": "sec-pipeline",
+      "occurrence": "sec-pipeline",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 53,
+        "start": {
+          "utf16": 1373,
+          "utf8": 2951
+        },
+        "end": {
+          "utf16": 1410,
+          "utf8": 2996
+        }
+      },
+      "page": 2,
+      "x": 303.69,
+      "y": 311.19
+    },
+    {
+      "key": "24",
+      "node": "sec-exp",
+      "occurrence": "sec-exp",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 73,
+        "start": {
+          "utf16": 1842,
+          "utf8": 3976
+        },
+        "end": {
+          "utf16": 1870,
+          "utf8": 4014
+        }
+      },
+      "page": 2,
+      "x": 303.69,
+      "y": 643.73
+    },
+    {
+      "key": "27",
+      "node": "sec-conclusion",
+      "occurrence": "sec-conclusion",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 79,
+        "start": {
+          "utf16": 2153,
+          "utf8": 4793
+        },
+        "end": {
+          "utf16": 2184,
+          "utf8": 4828
+        }
+      },
+      "page": 3,
+      "x": 62.36,
+      "y": 175.43
+    },
+    {
+      "key": "29",
+      "node": "sec-slides",
+      "occurrence": "sec-slides",
+      "origin": {
+        "kind": "source",
+        "file": "paper.ad",
+        "precision": "block",
+        "line": 91,
+        "start": {
+          "utf16": 2580,
+          "utf8": 5592
+        },
+        "end": {
+          "utf16": 2605,
+          "utf8": 5625
+        }
+      },
+      "page": 3,
+      "x": 62.36,
+      "y": 279.32
+    }
+  ],
+  "pdfHash": "dcbd0a1eb9e5e96d1462ec1df7f58e185bed3976f2ca41c46a9970ea6cbc4874",
+  "outline": {
+    "filename": "paper.ad",
+    "fallback": false,
+    "headings": [
+      {
+        "id": "sec-intro",
+        "level": 1,
+        "text": "引言 Introduction",
+        "line": 8,
+        "start": {
+          "utf16": 208,
+          "utf8": 490
+        },
+        "end": {
+          "utf16": 236,
+          "utf8": 522
+        }
+      },
+      {
+        "id": "sec-related",
+        "level": 1,
+        "text": "相关工作 Related Work",
+        "line": 14,
+        "start": {
+          "utf16": 501,
+          "utf8": 1161
+        },
+        "end": {
+          "utf16": 533,
+          "utf8": 1201
+        }
+      },
+      {
+        "id": "sec-method",
+        "level": 1,
+        "text": "方法 Method",
+        "line": 24,
+        "start": {
+          "utf16": 734,
+          "utf8": 1732
+        },
+        "end": {
+          "utf16": 757,
+          "utf8": 1759
+        }
+      },
+      {
+        "id": "sec-time",
+        "level": 2,
+        "text": "时间基准 Time Base",
+        "line": 26,
+        "start": {
+          "utf16": 759,
+          "utf8": 1761
+        },
+        "end": {
+          "utf16": 786,
+          "utf8": 1796
+        }
+      },
+      {
+        "id": "sec-calib",
+        "level": 2,
+        "text": "空间标定 Spatial Calibration",
+        "line": 30,
+        "start": {
+          "utf16": 876,
+          "utf8": 2058
+        },
+        "end": {
+          "utf16": 914,
+          "utf8": 2104
+        }
+      },
+      {
+        "id": "sec-pipeline",
+        "level": 2,
+        "text": "融合流程 Fusion Pipeline",
+        "line": 52,
+        "start": {
+          "utf16": 1373,
+          "utf8": 2951
+        },
+        "end": {
+          "utf16": 1410,
+          "utf8": 2996
+        }
+      },
+      {
+        "id": "sec-exp",
+        "level": 1,
+        "text": "实验与观察 Experiments",
+        "line": 72,
+        "start": {
+          "utf16": 1842,
+          "utf8": 3976
+        },
+        "end": {
+          "utf16": 1870,
+          "utf8": 4014
+        }
+      },
+      {
+        "id": "sec-conclusion",
+        "level": 1,
+        "text": "结论 Conclusion",
+        "line": 78,
+        "start": {
+          "utf16": 2153,
+          "utf8": 4793
+        },
+        "end": {
+          "utf16": 2184,
+          "utf8": 4828
+        }
+      },
+      {
+        "id": "sec-slides",
+        "level": 1,
+        "text": "演示分镜 Slides",
+        "line": 90,
+        "start": {
+          "utf16": 2580,
+          "utf8": 5592
+        },
+        "end": {
+          "utf16": 2605,
+          "utf8": 5625
+        }
+      }
+    ],
+    "diagnostics": []
+  }
+}

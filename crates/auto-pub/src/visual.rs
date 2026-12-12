@@ -133,6 +133,10 @@ impl EditorClipboard for Selection {
 #[path = "visual_tests.rs"]
 mod tests;
 
+// All App instances use the same native source editor registry key.
+#[cfg(test)]
+pub(super) static EDITOR: Mutex<()> = Mutex::new(());
+
 impl App {
     pub(super) fn writing_history_active(&self) -> bool {
         self.writing.shared_history
@@ -165,8 +169,22 @@ impl App {
 
     // set_text's normal external echo guard cannot distinguish an undo
     // to the last external value from a delayed re-render of that value.
-    fn sync_source(&self) {
+    pub(super) fn sync_source(&self) {
+        // Visual-first startup may not have rendered a source control yet.
+        // Register it before applying an outline or diagnostic cursor target.
+        if code_editor::code_editor_with(EDITOR_KEY, |_| ()).is_none() {
+            code_editor::ensure_font_system_call();
+            code_editor::core::code_editor(
+                &code_editor::storage_key(EDITOR_KEY),
+                &code_editor::CodeEditorConfig {
+                    lang: "markdown".to_owned(),
+                    font_size: 13.,
+                    ..Default::default()
+                },
+            );
+        }
         if code_editor::code_editor_text(EDITOR_KEY).as_deref() != Some(&self.doc.text) {
+            code_editor::code_editor_set_text(EDITOR_KEY, &self.doc.text);
             code_editor::code_editor_with(EDITOR_KEY, |core| {
                 with_font_system(|fs| core.set_text(&self.doc.text, fs));
             });

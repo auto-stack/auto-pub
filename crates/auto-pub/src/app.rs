@@ -461,7 +461,9 @@ impl App {
     fn push_editor_text(&mut self) {
         self.editor_text = self.doc.text.clone();
         self.writing.reset(&self.editor_text);
-        code_editor::code_editor_set_text(EDITOR_KEY, &self.editor_text);
+        if !self.writing.visual() {
+            self.sync_source();
+        }
     }
 
     fn load_presets(&mut self, path: &Path) {
@@ -757,7 +759,7 @@ impl App {
         let start = editor_position(text, range.start.utf8);
         let end = editor_position(text, range.end.utf8);
         if let (Some(start), Some(end), Some(revision)) = (start, end, self.current_display_revision()) {
-            if code_editor::code_editor_set_range_highlight(EDITOR_KEY, Some(EditorRange { start, end })) {
+            if !self.writing.visual() && code_editor::code_editor_set_range_highlight(EDITOR_KEY, Some(EditorRange { start, end })) {
                 self.range_revision = Some((self.doc.revision, revision));
             }
         }

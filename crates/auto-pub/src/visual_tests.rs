@@ -2,9 +2,6 @@ use super::*;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
 use auto_ui_runtime::ui::code_editor::{core::EditorButton, theme::Rgba};
 
-// All App instances use the same native source editor registry key.
-static EDITOR: Mutex<()> = Mutex::new(());
-
 fn open_visual(app: &mut App) {
     app.push_editor_text();
     if !app.writing.visual {
@@ -61,6 +58,21 @@ fn type_key(app: &mut App, key: EditorKey) {
         app.on(Msg::EditorChanged(epoch));
     }
     assert!(app.writing.visual);
+}
+
+#[test]
+fn hidden_target_opens_source_and_places_the_first_cursor() {
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::default();
+    app.doc.set_text("# 说明\n\n[链接](hidden-target)");
+    open_visual(&mut app);
+    app.focus_source(2, 6);
+    assert!(!app.writing.visual());
+    assert_eq!(app.writing_cursor(), Some((2, 6, 0)));
+    assert_eq!(
+        code_editor::code_editor_text(EDITOR_KEY).as_deref(),
+        Some(app.doc.text.as_str())
+    );
 }
 
 #[test]

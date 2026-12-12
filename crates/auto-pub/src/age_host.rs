@@ -1574,6 +1574,173 @@ mod tests {
     use super::*;
 
     #[test]
+    fn paper_navigation_agrees_across_age_editors() {
+        use auto_pub::preview::Display;
+        let _lock = visual::EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        style::theme::set_window_width(1280.);
+        // Captured from the real publication session, including both offset
+        // units. Check the entire input before trusting the recorded anchors.
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/editor-paper.json"))
+                .unwrap();
+        let path =
+            auto_pub::resources::sample("paper.ad").expect("set AUTOPUB_AUTODOWN to publishing");
+        let mut app = App::default();
+        app.doc = DocumentState::open(&path).unwrap();
+        assert_eq!(sha256_hex(app.doc.text.as_bytes()), fixture["sourceHash"]);
+        app.push_editor_text();
+        let revision = fixture["revision"].as_u64().unwrap();
+        let outline = Outline::parse(app.doc.revision, &fixture["outline"]).unwrap();
+        let method = outline
+            .headings
+            .iter()
+            .position(|h| h.id == "sec-method")
+            .unwrap();
+        let line = outline.headings[method].line;
+        let mut origins: Vec<Origin> = serde_json::from_value(fixture["origins"].clone()).unwrap();
+        for origin in &mut origins {
+            origin.origin.as_mut().unwrap().file = path.display().to_string();
+        }
+        app.outline = Some(outline);
+        app.preview.source_path = Some(path);
+        app.preview
+            .revision_texts
+            .insert(revision, app.doc.text.clone());
+        app.preview.revision = revision;
+        app.preview.status = Status::Success;
+        app.preview.display = Some(Display {
+            revision,
+            origins,
+            pages: serde_json::from_value(fixture["pages"].clone()).unwrap(),
+            pdf_hash: fixture["pdfHash"].as_str().unwrap().into(),
+            manifest_hash: String::new(),
+            manifest: Value::Null,
+            timings: Value::Null,
+        });
+        let mut source = AgeAppSource::new(app, 1280., 800.);
+        let at_method = |app: &App, visual, action| {
+            assert_eq!(app.writing.visual(), visual, "{action} changed editor");
+            assert_eq!(
+                app.writing_cursor().map(|c| c.0),
+                Some(line),
+                "{action} visual={visual}"
+            );
+        };
+        for visual in [false, true] {
+            if source.ui.component().writing.visual() != visual {
+                source.ui.component_mut().on(Msg::SwitchEditor);
+            }
+            source.render_frame_v2();
+            source.ui.component_mut().on(Msg::OutlinePick(method));
+            at_method(source.ui.component(), visual, "outline");
+            source.ui.component_mut().selected = None;
+            source.on_input(&InputMsg::KeyPressed {
+                wid: 1,
+                key: 0x42,
+                modifiers: 2,
+            });
+            let app = source.ui.component_mut();
+            assert_eq!(
+                app.preview.origins()[app.selected.unwrap()].node,
+                "sec-method"
+            );
+            app.focus_source(8, 0);
+            source.on_input(&InputMsg::KeyPressed {
+                wid: 1,
+                key: 0x47,
+                modifiers: 2,
+            });
+            at_method(source.ui.component(), visual, "Ctrl+G");
+            source.ui.component_mut().focus_source(8, 0);
+            source
+                .ui
+                .component_mut()
+                .on(Msg::Query("方法 Method".into()));
+            source.render_frame_v2();
+            let app = source.ui.component_mut();
+            app.on(Msg::FindNext);
+            at_method(app, visual, "find");
+            app.focus_source(8, 0);
+            app.preview.diagnostics = vec![serde_json::from_value(json!({
+                "code":"W_LOCATION", "key":"方法 Method"
+            }))
+            .unwrap()];
+            app.on(Msg::DiagPick(0));
+            at_method(app, visual, "diagnostic");
+            assert!(!app.doc.is_dirty());
+            assert_eq!(app.doc.revision, 0);
+            assert!(app.preview.display_is_current());
+        }
+    }
+
+    #[test]
+    fn visual_ime_commit_crosses_age_once_and_blocks_mid_composition_switch() {
+        let _lock = visual::EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+        style::theme::set_window_width(1280.);
+        let mut app = App::default();
+        let initial = "# 方法\n\n正文\n\n- 列表";
+        app.doc.set_text(initial);
+        app.push_editor_text();
+        if !app.writing.visual() {
+            app.on(Msg::SwitchEditor);
+        }
+        let rev = app.doc.revision;
+        let mut source = AgeAppSource::new(app, 1280., 800.);
+        source.render_frame_v2();
+        let (x, y, button) = (278., 190., MouseButton::Left);
+        source.on_input(&InputMsg::PointerMoved { wid: 1, x, y });
+        source.on_input(&InputMsg::PointerPressed {
+            wid: 1,
+            x,
+            y,
+            button,
+            modifiers: 0,
+        });
+        source.on_input(&InputMsg::PointerReleased {
+            wid: 1,
+            x,
+            y,
+            button,
+            modifiers: 0,
+        });
+        source.on_input(&InputMsg::KeyPressed {
+            wid: 1,
+            key: 0x24,
+            modifiers: 0,
+        });
+        source.on_input(&InputMsg::ImePreedit {
+            wid: 1,
+            text: "yanjiu".into(),
+            selection: Some((6, 6)),
+        });
+        source.ui.component_mut().on(Msg::SwitchEditor);
+        assert!(source.ui.component().writing.visual());
+        assert_eq!(source.ui.component().doc.revision, rev);
+        source.on_input(&InputMsg::ImeCommit {
+            wid: 1,
+            text: "研究🙂".into(),
+        });
+        source.render_frame_v2();
+        let edited = initial.replace("方法", "研究🙂方法");
+        assert_eq!(source.ui.component().doc.text, edited);
+        assert_eq!(source.ui.component().doc.revision, rev + 1);
+        source.on_input(&InputMsg::KeyPressed {
+            wid: 1,
+            key: 0x5A,
+            modifiers: 2,
+        });
+        assert_eq!(source.ui.component().doc.text, initial);
+        source.ui.component_mut().on(Msg::SwitchEditor);
+        assert!(!source.ui.component().writing.visual());
+        source.on_input(&InputMsg::KeyPressed {
+            wid: 1,
+            key: 0x59,
+            modifiers: 2,
+        });
+        assert_eq!(source.ui.component().doc.text, edited);
+    }
+
+    #[test]
     fn vk_mapping_covers_control_and_alnum_keys() {
         assert_eq!(vk_from_keycode(KeyCode::Backspace), Some(0x08));
         assert_eq!(vk_from_keycode(KeyCode::Tab), Some(0x09));
