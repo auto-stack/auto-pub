@@ -12,7 +12,7 @@
 
 | 计划 | 作者得到的能力 | 顺序和依赖 |
 | --- | --- | --- |
-| [008 可视化写作](plans/008-autodown-visual-editor.md) | 默认用现有 AutoDown 编辑器，保留源码切换、中文输入、保存和 PDF 双向定位。 | 先在 AGE 中对照 demo 验证最小工作流，再替换默认入口。 |
+| [008 可视化写作](plans/008-autodown-visual-editor.md) | 默认使用 AutoDown 原生编辑器，可切换源码、输入中文、加粗、保存和双向定位。 | Windows AGE 开发版已切换。依赖 AutoUI 原生选区修复。候选窗和未验证平台仍单列，见[验证记录](plans/evidence/008-results.md)。 |
 | [009 彩色高亮与块工具](plans/009-color-and-block-tools.md) | 选中文字改字色、底色，清除和撤销。用浮动工具栏和斜杠菜单编辑常用块。 | 依赖 008。跨端标记定义交 AutoDown，源码着色仍属 002。 |
 | [010 HTML 博客](plans/010-html-blog-export.md) | 同稿换三套模板，预览宽窄页面，导出可离线阅读的网页包。 | 可从已有稿件和引擎独立启动。与 009 共同复验彩色样稿。 |
 | [011 长稿与按需预览](plans/011-long-document-preview.md) | 长稿能打开、热改、跨页导航并导出。 | 可先独立复现 G-05、G-06，承接 003 T-04、004 T-05 的 Windows 部分。完整联验需上游解除阻塞。 |

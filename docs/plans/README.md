@@ -14,11 +14,11 @@
 
 ## 第二批 · 可视化写作与多端出版
 
-对应[设计 §7](../design.md#7-可视化写作与多端出版)与[下一阶段路线](../roadmap.md#下一阶段)。以下均为 r1 草案，尚未实施。
+对应[设计 §7](../design.md#7-可视化写作与多端出版)与[下一阶段路线](../roadmap.md#下一阶段)。各项进度见计划及验证记录。
 
 | 计划 | 首个可执行任务 | 前置 |
 | --- | --- | --- |
-| [008 AutoDown 可视化编辑与源码切换](008-autodown-visual-editor.md) | 在 AGE 窗口对照 AutoDown demo，验证中文输入、选区、写回和撤销。 | 先启动 |
+| [008 AutoDown 可视化编辑与源码切换](008-autodown-visual-editor.md) | Windows AGE 默认可视化，保留源码入口。[验证范围](evidence/008-results.md) | AutoUI 原生选区接口 |
 | [009 正文彩色高亮与块编辑工具](009-color-and-block-tools.md) | 验证字色、底色的共享表示和可逆保存。 | 008 |
 | [010 HTML 博客模板、预览与离线导出](010-html-blog-export.md) | 用技术文章验证静态 HTML 渲染与资源打包。 | 可独立启动 |
 | [011 长稿排版复验与原生按需取页](011-long-document-preview.md) | 分离中间稿执行预算和长稿输入问题。 | 可独立启动，衔接 003、004 |

@@ -2,7 +2,9 @@
 
 AutoPub 是基于 AutoUI 的 AutoOS 文档创作与出版应用。它与知识库应用 AutoJade 共享 AutoDown 文档格式，独立支持本地稿件。作者在同一份源稿中写作，通过切换 Auto 模板预览不同版式，并导出 PDF。
 
-下一阶段将接入 AutoDown 现有可视化编辑器，支持彩色高亮、HTML 博客和本地批注，继续解决长稿预览。当前版本仍使用源码编辑和 PDF 输出。详见[下一阶段路线](docs/roadmap.md#下一阶段)。
+Windows AGE 默认打开 AutoDown 可视化编辑器。点击稿件旁的“源码”可切到同一份原稿，也可用 `auto-pub --source` 启动。选中文字后用“加粗”按钮设置或取消强调。Ctrl+B 和 Ctrl+G 继续在稿件与 PDF 间定位。若选区跨过无法还原的标记，应用保留原稿并提示改用源码。彩色高亮、HTML 博客、本地批注与长稿改进见[下一阶段路线](docs/roadmap.md#下一阶段)。
+
+构建可视化编辑器需要同级 AutoDown 的 `autodown-core` 和包含原生选区接口 `text_selection`、`focus_text_range`、`leaf_order` 的 AutoUI（008 依赖提交 `6f36112b`）。[原生验证记录](docs/plans/evidence/008-results.md)区分了控件、窗口和出版会话的验证范围。
 
 - [产品与界面设计](docs/design.md)
 - [交付路线](docs/roadmap.md)

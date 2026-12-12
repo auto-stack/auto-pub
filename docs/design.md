@@ -119,9 +119,11 @@ AGE 负责 Windows 原生窗口中的实际页面渲染。已通过 V-01～V-04 
 
 ### 7.1 复用 AutoDown 编辑器
 
+**008 已在 Windows AGE 开发构建验证。** 启动时默认可视化写作，`--source` 可直接进入源码。点击编辑区上方的模式按钮可随时切换。可视化视图接收正文，原稿继续保存元数据和原始标记。编辑器能可靠定位的改动以局部修改写回原稿。无法确认位置时保留修改前的原稿并解释原因。页图可以继续显示排版中的旧版，但从编辑生效到新结果确认之间禁止导出。详见[双模式规范](specs/native-paper-workspace.md#autodown-可视化编辑与源码切换)与[原生用例](plans/evidence/008-results.md)。
+
 统一编辑器已由 AutoDown 实现。[demo](../../auto-down/autodown/demo/src/App.vue) 使用 `@autodown/engine` 的 [AutoDownEditor](../../auto-down/autodown/packages/engine/src/editor/index.ts)，实现见 [EngineEditor.vue](../../auto-down/autodown/packages/engine/src/editor/components/EngineEditor.vue)。[Auto 版 demo](../../auto-down/autodown/demo/auto/src/front/app.at) 与 [AutoJade](../../jade-edit/src/front/app.at) 使用 `autodown_editor`。以 demo 的交互和[引擎契约](../../auto-down/autodown/packages/engine/EDITOR-CONTRACT.md)为对照，在 Windows AGE 窗口验证实际原生接入。通用编辑行为归 AutoDown，原生控件及输入适配归 AutoUI，AutoPub 负责工作区、文件、定位和出版会话。
 
-- **写作。** 默认所见即所得的连续文档（Flow），允许隐藏右侧预览。标题、列表、行内样式、选区工具栏、斜杠命令和代码块在正文操作。公式、图表和自定义节点逐项验证，未能无损编辑的部分保留原文并提供源码入口。
+- **写作。** 008 验证了标题、段落、列表、按钮加粗与撤销。后续目标包括可收起预览、更多行内样式、选区工具栏、斜杠命令和代码块工具。公式、图表和自定义节点逐项验证，未能无损编辑的部分保留原文并提供源码入口。
 - **源码。** 同一文档随时切换。切换前处理未提交的输入和改动，保持相应位置。切换本身不改稿、不产生额外撤销步骤。无法安全往返时留在可保存的模式并说明原因。源码语法着色沿用 002 的工作。
 - **预览。** 分页（Paged）与网页（Web）是同稿的两种输出。分页保持实际 PDF 的精确位置，网页随宽度重排。连续编辑区无需模拟纸张边界。定位以文档、修订和块为基础。预览刷新期间可以继续写作，过期产物不能冒充当前稿。
 
