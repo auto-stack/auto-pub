@@ -13,7 +13,7 @@
 | 计划 | 作者得到的能力 | 顺序和依赖 |
 | --- | --- | --- |
 | [008 可视化写作](plans/008-autodown-visual-editor.md) | 默认使用 AutoDown 原生编辑器，可切换源码、输入中文、加粗、保存和双向定位。 | Windows AGE 开发版已切换。依赖 AutoUI 原生选区修复。候选窗和未验证平台仍单列，见[验证记录](plans/evidence/008-results.md)。 |
-| [009 彩色高亮与块工具](plans/009-color-and-block-tools.md) | 选中文字改字色、底色，清除和撤销。用浮动工具栏和斜杠菜单编辑常用块。 | 依赖 008。跨端标记定义交 AutoDown，源码着色仍属 002。 |
+| [009 彩色高亮与块工具](plans/009-color-and-block-tools.md) | 选择正文后用工具栏与配色浮窗设置独立字色和底色，使用斜杠菜单插入块。 | Windows AGE 已验证编辑、撤销和两种 PDF 配色模式。依赖 AutoDown 089，HTML 待 010。[实测](plans/evidence/009-results.md) |
 | [010 HTML 博客](plans/010-html-blog-export.md) | 同稿换三套模板，预览宽窄页面，导出可离线阅读的网页包。 | 可从已有稿件和引擎独立启动。与 009 共同复验彩色样稿。 |
 | [011 长稿与按需预览](plans/011-long-document-preview.md) | 长稿能打开、热改、跨页导航并导出。 | 可先独立复现 G-05、G-06，承接 003 T-04、004 T-05 的 Windows 部分。完整联验需上游解除阻塞。 |
 | [012 本地笔记与批注](plans/012-anchored-notes.md) | 对块或选区添加私人批注、标记、解决、回访，删除原文后能找回笔记。 | 依赖 008 的定位。先验证离线个人稿，外部服务和协作另议。 |
