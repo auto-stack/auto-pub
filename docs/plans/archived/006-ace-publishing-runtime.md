@@ -1,13 +1,14 @@
 ---
 plan_id: PLAN-006
-status: executing
+status: archived
 feature_name: ace-publishing-runtime
 author: [codex]
 created_at: 2026-12-10
-updated_at: 2026-12-11
+updated_at: 2026-12-12
 plan_revision: 3
 current_step: 4
 total_steps: 4
+execution_done: true
 depends_on: []
 affects: [auto-pub, auto-down, auto-man, auto-lang]
 supersedes_spec_components: [docs/design.md]
@@ -19,7 +20,7 @@ touched_goals: []
 
 ## 0. 变更摘要
 
-把 Windows 论文工作区的默认模板执行从旧版 AutoVM 迁移到当前 ACE。保留 AutoDown 出版会话和 Typst 输出链路。006 可与 007 的渲染探针并行，006 通过后提供联合验收所需的 ACE 产物。 [设计](../design.md#5-文件版本与应用边界) · [迁移路线](../roadmap.md#ace-与-age-适配)
+把 Windows 论文工作区的默认模板执行从旧版 AutoVM 迁移到当前 ACE。保留 AutoDown 出版会话和 Typst 输出链路。006 可与 007 的渲染探针并行，006 通过后提供联合验收所需的 ACE 产物。 [设计](../../design.md#5-文件版本与应用边界) · [迁移路线](../../roadmap.md#ace-与-age-适配)
 
 ## 1. 目标
 
@@ -35,7 +36,7 @@ Windows x64、Rust 原生组件、Node JSON Lines 旁车、AutoDown 出版会话
 
 ## 4. 需求分析与背景调查
 
-规划基线为 AutoPub `75105df`，AutoLang `f81dae3668`，AutoMan `43dacde`，AutoDown `6cdc263`。AutoPub 主程序和探针已切到 `auto-host-runtime`，最近的四页原生排版仍用 AutoMan `dc6edc48` 的旧执行端。既有取证中，新版运行程序拒绝 `legacy` 路径，直接尝试 ACE 时真实样稿的 `main.at` 返回语法诊断。T-01 在当前依赖上重新区分入口、模板、模块导入、标准库及输入传递问题。现有 003 出版会话和 004 原生流程作为对照。 [既有 ACE 失败证据](evidence/005-results.md#13-2026-12-10-复审中的出版会话回归) · [最近宿主复验](evidence/ime-undo-166.md)
+规划基线为 AutoPub `75105df`，AutoLang `f81dae3668`，AutoMan `43dacde`，AutoDown `6cdc263`。AutoPub 主程序和探针已切到 `auto-host-runtime`，最近的四页原生排版仍用 AutoMan `dc6edc48` 的旧执行端。既有取证中，新版运行程序拒绝 `legacy` 路径，直接尝试 ACE 时真实样稿的 `main.at` 返回语法诊断。T-01 在当前依赖上重新区分入口、模板、模块导入、标准库及输入传递问题。现有 003 出版会话和 004 原生流程作为对照。 [既有 ACE 失败证据](../evidence/005-results.md#13-2026-12-10-复审中的出版会话回归) · [最近宿主复验](../evidence/ime-undo-166.md)
 
 ## 5. 详细设计
 
@@ -48,9 +49,9 @@ Windows x64、Rust 原生组件、Node JSON Lines 旁车、AutoDown 出版会话
 
 | delta_id | 位置 | 交付后记录的规则 | 验收 |
 | --- | --- | --- | --- |
-| SD-01 | [设计 §5](../design.md#5-文件版本与应用边界) | 当前旧 AutoVM 出版路径迁移为 ACE 默认。记录实际运行身份、切换与失败行为。 | AC-02、AC-04 |
+| SD-01 | [设计 §5](../../design.md#5-文件版本与应用边界) | 当前旧 AutoVM 出版路径迁移为 ACE 默认。记录实际运行身份、切换与失败行为。 | AC-02、AC-04 |
 
-交付时更新路线中的 ACE 状态和 README 依赖与启动说明。原生产物的既有身份规则见 [工作区规范](../specs/native-paper-workspace.md#sd-02-版本与输出约束)。
+交付时更新路线中的 ACE 状态和 README 依赖与启动说明。原生产物的既有身份规则见 [工作区规范](../../specs/native-paper-workspace.md#sd-02-版本与输出约束)。
 
 ## 6. 测试设计
 
@@ -77,17 +78,19 @@ Windows x64、Rust 原生组件、Node JSON Lines 旁车、AutoDown 出版会话
 独立计划工作树使用分支 `codex/pub-006-ace-publishing`。
 
 - [x] T-01 冻结输入并复现 ACE 出版入口。Work 从 AutoDown 候选会话开始，按 V-01 记录当前工具、历史对照和准确归属。关联 AC-01。
-- [x] T-02 交付 ACE 模板与旁车接入。AutoDown 分支 `codex/pub-006-ace-publishing-templates`（`5133132`）与 AutoMan `e7f219c` 已通过 V-01，旁车与原生入口默认 `ace` 并暴露 `autoIdentity`，见 [006 结果 §5～§7](evidence/006-results.md#5-t-02-模板执行复验2026-12-11v-01)。关联 AC-01、AC-02。
-- [x] T-03 重放出版、错误和版本竞争。V-02（双栏／单栏 IR 与 Typst 字节一致、页图／来源一致）与 V-03（纯 ACE 环境下 `session.test.mjs` 8/8 通过）已验证，见 [006 结果 §6](evidence/006-results.md#6-t-03-v-02-对照与-v-03-契约回归2026-12-11)。关联 AC-02、AC-03。
-- [ ] T-04 切换默认执行端。`paper.ad` 在默认 ACE 下的 V-04、文档更新与 4 页性能测量已完成（`cargo test --release` 31/31、原生全流程全部 `pass: true`）；但 `tests/perf.mjs` 的多页／30 页长稿暴露两项上游 ACE 上限（50M 指令步数与 32K 环境变量缓冲区），且 `auto-down` 分支 `codex/pub-006-ace-publishing-templates` 待用户确认合并，故 T-04 保留待终审复验与上限裁定，见 [006 结果 §7～§8](evidence/006-results.md#7-t-04-默认切换原生工作区-v-04-与短稿性能2026-12-11)。关联 AC-04、SD-01。
+- [x] T-02 交付 ACE 模板与旁车接入。AutoDown 分支 `codex/pub-006-ace-publishing-templates`（`5133132`）与 AutoMan `e7f219c` 已通过 V-01，旁车与原生入口默认 `ace` 并暴露 `autoIdentity`，见 [006 结果 §5～§7](../evidence/006-results.md#5-t-02-模板执行复验2026-12-11v-01)。关联 AC-01、AC-02。
+- [x] T-03 重放出版、错误和版本竞争。V-02（双栏／单栏 IR 与 Typst 字节一致、页图／来源一致）与 V-03（纯 ACE 环境下 `session.test.mjs` 8/8 通过）已验证，见 [006 结果 §6](../evidence/006-results.md#6-t-03-v-02-对照与-v-03-契约回归2026-12-11)。关联 AC-02、AC-03。
+- [x] T-04 切换默认执行端。在用户确认的当前 4 页 `paper.ad` 范围内完成默认 `ace` 切换、`cargo test --release` 31/31、V-04 原生全流程通过、SD-01／路线／README 更新及终审收口（`auto-down` `5133132` 已合入 `master`）。多页／30 页长稿暴露的两项上游 ACE 上限记为 [G-05／G-06](../evidence/upstream-gaps.md) 单独跟踪。见 [006 结果 §7～§8](../evidence/006-results.md#7-t-04-默认切换原生工作区-v-04-与短稿性能2026-12-11) · [终审记录](../../reviews/006-ace-publishing-runtime.md)。关联 AC-04、SD-01。
 
 ## 9. 复审记录
 
 2026-12-10 册立 r1。用户授权规划 ACE／AGE 适配。`stage: new`，`outcome: pass`（草案就绪），`next: work` 从 T-01 开始。交付验收均待执行。
 
-2026-12-10 `stage: work` r2。T-01 通过，结果见 [006 结果](evidence/006-results.md)。历史失败已重现，当前 ACE 的两条脚本车道都是单文件，模板所需的多模块导入、记录声明和 `env` 不在入口语法面与闭包内。缺口归 AutoMan（带模块发现的脚本入口）与 AutoLang（入口语法面与标准库闭包）。T-02 的旁车部分已交付并通过回归，模板执行起 `blocked`，等待上游可验证的 AutoMan 提交。AC-01 待上游。
+2026-12-10 `stage: work` r2。T-01 通过，结果见 [006 结果](../evidence/006-results.md)。历史失败已重现，当前 ACE 的两条脚本车道都是单文件，模板所需的多模块导入、记录声明和 `env` 不在入口语法面与闭包内。缺口归 AutoMan（带模块发现的脚本入口）与 AutoLang（入口语法面与标准库闭包）。T-02 的旁车部分已交付并通过回归，模板执行起 `blocked`，等待上游可验证的 AutoMan 提交。AC-01 待上游。
 
-2026-12-11 `stage: work` r3。消费 AutoLang `0ff708c53f`、AutoMan `e7f219c` 及 AutoDown `5133132`，完成 T-02（V-01 通过）、T-03（V-02 双栏／单栏与旧引擎逐字节一致、`session.test.mjs` 8/8 通过）及默认 `ace` 切换后的 `paper.ad` V-04 原生验收（`cargo test --release` 31/31、`auto-pub.exe --auto --stage main` 全项 `pass: true`），并记录 4 页性能与 SD-01／路线／README 更新。多页与 30 页长稿实测暴露两项上游 ACE 限制（`project_script.rs:330` 的 50M `InstrSteps` 上限与 `sysplat_win.at:769-774` 的 32,768 UTF-16 `env.get` 缓冲区上限），连同 `auto-down` 分支合并等待用户裁定后进入终审复验。结果见 [006 结果 §§5–8](evidence/006-results.md#5-t-02-模板执行复验2026-12-11v-01)。
+2026-12-11 `stage: work` r3。消费 AutoLang `0ff708c53f`、AutoMan `e7f219c` 及 AutoDown `5133132`，完成 T-02（V-01 通过）、T-03（V-02 双栏／单栏与旧引擎逐字节一致、`session.test.mjs` 8/8 通过）及默认 `ace` 切换后的 `paper.ad` V-04 原生验收（`cargo test --release` 31/31、`auto-pub.exe --auto --stage main` 全项 `pass: true`），并记录 4 页性能与 SD-01／路线／README 更新。多页与 30 页长稿实测暴露两项上游 ACE 限制（`project_script.rs:330` 的 50M `InstrSteps` 上限与 `sysplat_win.at:769-774` 的 32,768 UTF-16 `env.get` 缓冲区上限），连同 `auto-down` 分支合并等待用户裁定后进入终审复验。结果见 [006 结果 §§5–8](../evidence/006-results.md#5-t-02-模板执行复验2026-12-11v-01)。
+
+2026-12-12 `review_scope: final`，`outcome: pass`（按用户裁定的当前 4 页 `paper.ad` 范围终审通过并归档）。`auto-down` 分支 `codex/pub-006-ace-publishing-templates` 已快进合入 `master`（`5133132`）；冻结提交 `057611d` 对合入后的 `auto-down/master` 重跑 `tests/session.test.mjs` 8/8（`39.72 s`）及 `cargo test --release --offline -j 2` 31/31 通过；多页限制登记为 [G-05／G-06](../evidence/upstream-gaps.md)。见 [终审记录](../../reviews/006-ace-publishing-runtime.md) · [交付报告](../../reports/006-ace-publishing-runtime.md)。
 
 ## 10. 待澄清事项
 

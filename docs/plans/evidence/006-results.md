@@ -1,6 +1,6 @@
 # PLAN-006 结果
 
-工作树 `D:/autostack/.wt/pub-006/auto-pub`，分支 `codex/pub-006-ace-publishing`，基线 `5a9c21e`。同级固定检出：AutoUI `d50a3ac3`、AutoLang `f81dae3668`、AutoDown `6cdc263`、AutoMan `43dacde`、AutoWeb `60ff12f`。暂存目录 `D:/autostack/plan-artifacts/plan-006/autopub/`。 [计划](../006-ace-publishing-runtime.md)
+工作树 `D:/autostack/.wt/pub-006/auto-pub`，分支 `codex/pub-006-ace-publishing`，基线 `5a9c21e`。同级固定检出：AutoUI `d50a3ac3`、AutoLang `f81dae3668`、AutoDown `6cdc263`、AutoMan `43dacde`、AutoWeb `60ff12f`。暂存目录 `D:/autostack/plan-artifacts/plan-006/autopub/`。 [计划](../archived/006-ace-publishing-runtime.md)
 
 ## 1. T-01 ACE 出版入口复现（2026-12-10，V-01）
 
@@ -185,7 +185,7 @@ AutoLang / AutoMan 交付多模块项目入口（AutoLang `0ff708c53f` 合入 `0
 | 仓库 | 分支 / 提交 | 说明 |
 | --- | --- | --- |
 | AutoPub | `codex/pub-006-ace-publishing` | 默认 ACE 旁车、Rust 身份追踪与 `paper.ad` V-04 证据 |
-| AutoDown | `codex/pub-006-ace-publishing-templates`（`5133132`） | ACE 模板改写与 `AUTODOWN_ACE_WALL_MS` 默认 30 s（待合入 `master`） |
+| AutoDown | `master` `5133132`（原 `codex/pub-006-ace-publishing-templates`） | ACE 模板改写与 `AUTODOWN_ACE_WALL_MS` 默认 30 s |
 | AutoMan | `e7f219c`（合入 `master`） | release `auto.exe`（`e91add42...`），含多模块脚本入口与诊断输出 |
 | AutoLang | `0ff708c53f` / `0aa10bbe96`（合入 `master`） | ACE 项目脚本门与 C1/C2 诊断／记录修复 |
 | AutoUI | `d50a3ac3` | Iced 阶段 1 基线 |
@@ -197,4 +197,4 @@ AutoLang / AutoMan 交付多模块项目入口（AutoLang `0ff708c53f` 合入 `0
 1. **50M 指令步数上限（`ace.sys/resource-InstrSteps`）**：`auto-lang/crates/auto-lang-ace-host/src/project_script.rs:330` 硬编码 `limits.max_steps = limits.max_steps.max(50_000_000)` 且无环境变量覆盖。实测 `longSample(2)`（`5,175` 字符、`PLAN083_WIRE` 长度 `8,387`）在 `2,055 ms` 报 `ace.sys/resource-InstrSteps: execution exceeded 50000000 instruction steps`；`copies = 3 / 6 / 8`（`7,301`～`17,931` 字符）均在约 `2.64–2.68 s` 触发同一错误。
 2. **环境变量读取 32,768 UTF-16 缓冲区上限（`E_DOC_WIRE_LINE`）**：`auto-lang/stdlib/ace/sys/sysplat_win.at:769-774` 的 `pf_env_get_opt` 固定分配 `buf_alloc(65540)` 并调用 `env_get_w16(..., 32768)`；超限时 `av-core/src/platform_io.rs:6096` 返回 `Err(234)`（`ERROR_MORE_DATA`），`pf_env_get_opt` 转成 `None`，`env.get` 返回空串。`long-30page`（`longSample(25)`，`54,073` 字符、`PLAN083_WIRE` `90,091` 字符 / `154,783` 字节）因此未触及步数与墙钟上限，在 `1,725 ms` 即报 `E_DOC_WIRE_LINE: document wire is empty`。
 
-上述两项上限与 `auto-down` 分支合入 `master` 一并待用户确认及后续处理。
+上述两项上限已记入 [上游缺口](upstream-gaps.md)（G-05、G-06）。2026-12-12 `auto-down` 分支 `codex/pub-006-ace-publishing-templates` 已快进合入 `master`（`5133132`），终审在冻结提交 `057611d` 上对合入后的 `D:/autostack/auto-down`（`master`）复跑 `tests/session.test.mjs` 8/8（`39.72 s`）与 `cargo test --release --offline -j 2` 31/31 通过，[终审记录](../../reviews/006-ace-publishing-runtime.md) · [交付报告](../../reports/006-ace-publishing-runtime.md)。

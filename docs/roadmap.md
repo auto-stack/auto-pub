@@ -20,10 +20,10 @@ Windows 工作台的图稿对齐、单块双向定位、版式切换、诊断恢
 
 | 计划 | 交付 | 开工顺序与通过条件 |
 | --- | --- | --- |
-| [006 ACE 出版模板执行迁移](plans/006-ace-publishing-runtime.md) | 当前 ACE 为 Windows 论文工作区执行模板，交付双栏、单栏的真实页图及同版本 PDF。 | 已在候选分支完成 `paper.ad` 的 V-01～V-04 回归并切为默认 ACE；待 `auto-down` 分支合入确认，及处理多页文档暴露的上游 ACE 50M 步数／32K 环境变量上限。 |
+| [006 ACE 出版模板执行迁移](plans/archived/006-ace-publishing-runtime.md) | 当前 ACE 为 Windows 论文工作区执行模板，交付双栏、单栏的真实页图及同版本 PDF。 | 已在当前 4 页 `paper.ad` 范围内完成 V-01～V-04 终审并切为默认 ACE（`auto-down` `5133132` 已合入 `master`）；多页上限记为 G-05／G-06 另行跟踪。 |
 | [007 AGE 原生论文工作区适配](plans/007-age-native-workspace.md) | 真实页图在 AGE 窗口呈现，原生工作区通过三档 DPI、写作、定位、诊断和导出验收。 | 探针可与 006 并行。最终切换以 006 已通过、AGE 工作区已通过，以及 Windows 默认入口的同一次 ACE／AGE 联验为准。 |
 
-`006` 正在执行，`007` 为草案。现有 AutoVM 出版（可显式配置保留对照）和 Iced 界面保留为迁移对照。AutoDown PLAN-088 跟踪长稿模板性能，真实 Linux 桌面继续由 004 跟踪。 [既有上游缺口](plans/evidence/upstream-gaps.md) · [006 结果](plans/evidence/006-results.md)
+`006` 已按当前范围归档，`007` 为草案。现有 AutoVM 出版（可显式配置保留对照）和 Iced 界面保留为迁移对照。AutoDown PLAN-088 跟踪长稿模板性能，真实 Linux 桌面继续由 004 跟踪。 [既有上游缺口](plans/evidence/upstream-gaps.md) · [006 结果](plans/evidence/006-results.md)
 
 ## 可并行的跨仓任务
 

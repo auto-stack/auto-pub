@@ -48,4 +48,4 @@ affects: [auto-pub]
 
 执行结果见 [003 结果](evidence/003-results.md)：P-01～P-05 已通过真实会话契约回放与客户端单测。性能观测发现 Auto 模板求值随篇幅超线性增长（34 页样稿每次约 65～80 s），记为上游缺口 G-03；长文档的实时预览在上游修复前不成立。
 
-以上出版证据以旧 AutoVM 为基线。ACE 默认切换独立验收，003 继续跟踪按可见取页与长稿表现。 [PLAN-006 ACE 出版](006-ace-publishing-runtime.md)
+以上出版证据以旧 AutoVM 为基线。ACE 默认切换独立验收，003 继续跟踪按可见取页与长稿表现。 [PLAN-006 ACE 出版](archived/006-ace-publishing-runtime.md)

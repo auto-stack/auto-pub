@@ -78,7 +78,7 @@ AutoPub 是基于 AutoUI 的 AutoOS 原生专业文档创作应用，与 AutoEdi
 
 ### ACE 与 AGE 迁移
 
-ACE 负责出版模板执行。`tools/session-host.mjs` 与原生 `PreviewModel` 显式持有 `engine` 和 `autoIdentity`（含可执行文件路径、版本与 SHA-256），并与 `display.manifest.autoEngine` / `autoVersion` 对齐；同一会话内禁止切换执行端，须关闭并重新打开以隔离旧会话缓存与产物。ACE 失败时报告当前修订的诊断并阻止导出，若有上次成功页则保留其原有版本与身份。`paper.ad` 双栏／单栏已通过 IR、Typst、来源、故障隔离及原生工作区回归并将默认执行端切至 ACE；大于 `paper.ad` 的多页文档目前受上游 ACE 50M 指令步数与 `env.get` 32K 缓冲区上限阻塞，另行跟进。 [PLAN-006](plans/006-ace-publishing-runtime.md) · [006 结果](plans/evidence/006-results.md)
+ACE 负责出版模板执行。`tools/session-host.mjs` 与原生 `PreviewModel` 显式持有 `engine` 和 `autoIdentity`（含可执行文件路径、版本与 SHA-256），并与 `display.manifest.autoEngine` / `autoVersion` 对齐；同一会话内禁止切换执行端，须关闭并重新打开以隔离旧会话缓存与产物。ACE 失败时报告当前修订的诊断并阻止导出，若有上次成功页则保留其原有版本与身份。`paper.ad` 双栏／单栏已通过 IR、Typst、来源、故障隔离及原生工作区回归并将默认执行端切至 ACE；大于 `paper.ad` 的多页文档目前受上游 ACE 50M 指令步数与 `env.get` 32K 缓冲区上限阻塞，已记入 [上游缺口](plans/evidence/upstream-gaps.md)（G-05、G-06）另行跟进。 [PLAN-006](plans/archived/006-ace-publishing-runtime.md) · [006 结果](plans/evidence/006-results.md)
 
 AGE 负责 Windows 原生窗口中的实际页面渲染。先验证真实页图和帧事件，再将 AGE 接入工作区。文档、方案、显示修订及块出现号仍用于绑定页图与源稿定位。双引擎联合验收要求同一次工作流同时证明 ACE 出版、AGE 前台帧及同版本 PDF。 [PLAN-007](plans/007-age-native-workspace.md)
 

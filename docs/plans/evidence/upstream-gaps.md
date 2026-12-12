@@ -13,6 +13,8 @@
 | G-03 | auto-man / auto-down | 长文档不可实时预览 | Auto 模板求值耗时随篇幅超线性增长：4 页样稿 `timings.auto` 约 2.0 s，34 页样稿约 64.5 s（Typst 排版只需 0.7 s），每次修改都要等一分钟以上。 | `node tests/perf.mjs out.json`；记录见 [`003/perf.json`](003/perf.json) 的 `runs.long-30page.timingsFirst.auto.ms`。样稿由 `tests/harness.mjs` 的 `longSample()` 生成（`paper.ad` 正文重复 25 份，锚点加序号）。 | 分析 `templates/main.at` 求值的热点（是否对正文重复遍历），或对未变章节做增量求值。 |
 
 | G-04 | auto-ui | 阻断「选区 ↔ 页面块」双向高亮 | 组件入口的 `code_editor` 读不到选区两端（`code_editor_cursor` 只给光标和选中字节数），不能设置选区，也没有任意范围的高亮接口。 | `code_editor::code_editor_cursor(key)` 对任意选区只返回 `(行, 列, 字节数)`；`code_editor/core/mod.rs` 没有公开的选区方法。AutoPub 目前按光标所在块标记页面，用 `.search()` 着色范围首行。 | `ui/code_editor/core/mod.rs` 增加选区读写（如 `code_editor_selection` / `code_editor_set_selection`）和范围高亮；`AutodownEditor` 的 `doc_selection` 可作参考。005 T-01 发现。 |
+| G-05 | auto-lang | 阻断多页文档 ACE 模板求值 | 项目脚本车道硬编码 50M 指令步数上限且无环境变量覆盖，超过 4 页样稿规模即中止求值。 | `node tests/perf.mjs` 或使用 `longSample(2)`（`5,175` 字符、`PLAN083_WIRE` 长度 `8,387`）：`2,055 ms` 报 `ace.sys/resource-InstrSteps: execution exceeded 50000000 instruction steps`（`copies = 3 / 6 / 8` 均在 ~2.65 s 报同错）。 | `auto-lang/crates/auto-lang-ace-host/src/project_script.rs:330`（`limits.max_steps`）支持宿主配置或放宽预算，并配合 G-03 优化模板步数。006 T-04 发现。 |
+| G-06 | auto-lang / auto-down | 阻断 30 页长稿 ACE 输入传递 | Windows 平台库 `pf_env_get_opt` 固定分配 32,768 UTF-16 单位缓冲，超长环境变量返回 `ERROR_MORE_DATA (234)` 并被 `env.get` 转为空串。 | `node tests/perf.mjs out.json` 中的 `long-30page`（`54,073` 字符、`PLAN083_WIRE` `90,091` 字符 / `154,783` 字节）：`1,725 ms` 报 `E_DOC_WIRE_LINE: document wire is empty`。 | `auto-lang/stdlib/ace/sys/sysplat_win.at:769-774` 按返回长度重试/扩容读取，或 `auto-down` 宿主改用文件/分片传递 `PLAN083_WIRE`。006 T-04 发现。 |
 
 ## 跟踪决定
 
@@ -24,6 +26,8 @@
 | G-01 原生程序化滚动 | AutoUI PLAN-167 | 以 Rust 组件入口可设置视口偏移并读取实际位置收口，兼容路径由 005 实测。 |
 | G-04 编辑器选区端点与范围高亮 | AutoUI PLAN-168 | 已合入 AutoUI 本地 `master`，受审实现 `b193c0af`。AutoPub 的 V-05 七项通过。 |
 | G-03 长文档模板求值 | AutoDown PLAN-088 | 用已有 4 页和 34 页样稿区分模板与 AutoVM 运行时开销。性能取证由 003、004 跟踪。 |
+| G-05 多页文档 50M 指令步数上限 | AutoLang（待取号） | 为项目脚本车道提供可配置步数预算并与 G-03 联动控制模板步数；当前 `paper.ad`（4 页）以下不受影响。 |
+| G-06 长文档环境变量 32K 上限 | AutoLang / AutoDown（待取号） | 支持 >32,768 UTF-16 单位的 `env.get` 或改用分片／文件传递 `PLAN083_WIRE`。 |
 
 ## 观察
 
