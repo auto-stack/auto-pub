@@ -1,6 +1,7 @@
 //! AutoPub 原生壳的共享模块：出版会话客户端、资源定位、锚点几何与证据记录。
 
 pub mod anchors;
+pub mod annotations;
 pub mod doc;
 pub mod outline;
 pub mod evidence;
