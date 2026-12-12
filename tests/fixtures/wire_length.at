@@ -1,0 +1,7 @@
+// PLAN-011: measure only the input read, before parsing or layout.
+use env: get
+
+pub fn main() {
+    let wire = get("PLAN083_WIRE")
+    print(wire.len())
+}
