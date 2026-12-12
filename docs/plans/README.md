@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | [008 AutoDown 可视化编辑与源码切换](008-autodown-visual-editor.md) | Windows AGE 默认可视化，保留源码入口。[验证范围](evidence/008-results.md) | AutoUI 原生选区接口 |
 | [009 正文彩色高亮与块编辑工具](009-color-and-block-tools.md) | [验证字色、底色、常用块和 PDF 输出](evidence/009-results.md)。 | 008、AutoDown 089 |
-| [010 HTML 博客模板、预览与离线导出](010-html-blog-export.md) | 用技术文章验证静态 HTML 渲染与资源打包。 | 可独立启动 |
+| [010 HTML 博客模板、预览与离线导出](010-html-blog-export.md) | [三套模板、宽窄预览、离线包与失败回滚](evidence/010-results.md) | 使用 AutoDown 静态正文渲染器，独立于 PDF |
 | [011 长稿排版复验与原生按需取页](011-long-document-preview.md) | 分离中间稿执行预算和长稿输入问题。 | 可独立启动，衔接 003、004 |
 | [012 本地笔记、私人高亮与稿件批注](012-anchored-notes.md) | 用重复语句和移动段落验证锚点与离线保存方案。 | 008 |
 

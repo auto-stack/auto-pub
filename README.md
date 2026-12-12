@@ -1,8 +1,10 @@
 # AutoPub
 
-AutoPub 是基于 AutoUI 的 AutoOS 文档创作与出版应用。它与知识库应用 AutoJade 共享 AutoDown 文档格式，独立支持本地稿件。作者在同一份源稿中写作，通过切换 Auto 模板预览不同版式，并导出 PDF。
+AutoPub 是基于 AutoUI 的 AutoOS 文档创作与出版应用。它与知识库应用 AutoJade 共享 AutoDown 文档格式，独立支持本地稿件。作者在同一份源稿中写作，可交付 PDF 或离线网页。
 
-Windows AGE 默认打开 AutoDown 可视化编辑器。点击稿件旁的“源码”可切到同一份原稿，也可用 `auto-pub --source` 启动。选中文字后用“加粗”按钮设置或取消强调。Ctrl+B 和 Ctrl+G 继续在稿件与 PDF 间定位。若选区跨过无法还原的标记，应用保留原稿并提示改用源码。彩色高亮、HTML 博客、本地批注与长稿改进见[下一阶段路线](docs/roadmap.md#下一阶段)。
+打开 [blog.ad](tests/fixtures/blog.ad)，点“网页”，选择经典随笔、现代博客或技术文章。可调整字号、栏宽和强调色。点“手机 375”或“桌面 1280”在本机浏览器预览。确认输出目录后点“导出网页”，复制整个目录即可离线阅读 `index.html`。数学内容使用 AutoDown 引擎的 KaTeX 生成 MathML。网页单独判断是否可交付，PDF 模板有诊断时也能使用。[支持范围和验证](docs/plans/evidence/010-results.md)
+
+Windows AGE 默认打开 AutoDown 可视化编辑器。点击稿件旁的“源码”可切到同一份原稿，也可用 `auto-pub --source` 启动。选中文字后用“加粗”按钮设置或取消强调。Ctrl+B 和 Ctrl+G 继续在稿件与 PDF 间定位。若选区跨过无法还原的标记，应用保留原稿并提示改用源码。本地批注与长稿改进见[下一阶段路线](docs/roadmap.md#下一阶段)。
 
 选中文字后用“配色”（Ctrl+Shift+H）设置字色和底色。方向键选择，Enter 应用，Esc 取消。版式面板的“黑白”将字色改为下划线、底色改为浅灰。输入 `/` 搜索标题、列表、提示或代码块。
 
