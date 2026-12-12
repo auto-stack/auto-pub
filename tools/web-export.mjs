@@ -1,5 +1,6 @@
 // The public package contains only index.html, style.css and referenced images.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { createInterface } from 'node:readline';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -119,7 +120,8 @@ export async function publishWeb(request, { beforeCommit, write = writeFileSync 
   if (!target || !path.isAbsolute(target)) fail('E_TARGET', '请指定完整输出目录');
   const out = path.resolve(target);
   const prior = stat(out) ? verify(out) : null;
-  if (prior && replace !== prior) fail('E_CONFIRM', `请确认覆盖 ${out}`);
+  if (prior && replace !== prior) throw Object.assign(new Error(`请确认覆盖 ${out}`),
+    { code:'E_CONFIRM', prior });
   const pack = await buildWeb(request);
   if (expected && expected !== pack.key) fail('E_STALE', '稿件、样式或图片已变，请重新预览');
   const temp = mkdtempSync(path.join(path.dirname(out), '.autopub-web-'));
@@ -163,19 +165,23 @@ export function previewFrame(target, width) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    let input = '';
-    process.stdin.setEncoding('utf8');
-    for await (const chunk of process.stdin) input += chunk;
-    const request = JSON.parse(input);
+    const lines = createInterface({ input:process.stdin, crlfDelay:Infinity })[Symbol.asyncIterator]();
+    const request = JSON.parse((await lines.next()).value);
     if (request.inspect) {
       console.log(JSON.stringify({ prior: stat(request.target) ? verify(request.target) : null }));
     } else {
-      const result = await publishWeb(request);
+      const beforeCommit = request.interactive ? async () => {
+        console.log(JSON.stringify({ ready:true }));
+        if ((await lines.next()).value !== 'commit') fail('E_STALE', '稿件或网页设置已变，已取消交付');
+      } : undefined;
+      const result = await publishWeb(request, { beforeCommit });
       if (request.viewport) result.frame = previewFrame(request.target, request.viewport);
       console.log(JSON.stringify(result));
     }
   } catch (err) {
-    console.log(JSON.stringify({ error: err.message, code: err.code }));
+    console.log(JSON.stringify({ error: err.message, code: err.code, prior: err.prior }));
     process.exitCode = 1;
+  } finally {
+    process.stdin.destroy();
   }
 }

@@ -200,6 +200,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "age_v02" => stage_age_v02(&ctx),
         "visual" => stage_visual(&ctx, false),
         "palette" => stage_visual(&ctx, true),
+        "web" => stage_web(&ctx),
         _ => stage_main(&ctx),
     }
 }
@@ -210,6 +211,46 @@ fn sample_dir() -> PathBuf {
 
 // Only edit a newly created scratch manuscript. Observe the actual foreground
 // widget and its on_change path, separately from the core input tests.
+fn stage_web(ctx: &Ctx) {
+    use web::Action::*;
+    let path = ctx.out.join("blog.ad");
+    let target = ctx.out.join("blog-web");
+    let source = include_str!("../../../tests/fixtures/blog.ad");
+    if path.exists() || target.exists() || ctx.out.join("diagram.svg").exists() { return ctx.abort("fresh web output required"); }
+    if std::fs::write(&path,source).is_err() || std::fs::write(ctx.out.join("diagram.svg"),
+        include_bytes!("../../../tests/fixtures/diagram.svg")).is_err() { return ctx.abort("web fixture"); }
+    ctx.command(Cmd::Open(path));
+    if !wait(&ctx.shared, |s|s.editor_text == source,1500) { return ctx.abort("web open"); }
+    #[cfg(feature = "ui-age")]
+    if age_host::is_active() { let _ = age_host::VISUAL_CAPTURE.set(ctx.out.join("web.png")); }
+    ctx.command(Cmd::Web(Toggle));
+    ctx.command(Cmd::Web(Template("technical")));
+    ctx.command(Cmd::Web(Preview(375)));
+    if !wait(&ctx.shared, |s|s.state["web"]["key"].is_string(),2600) { return ctx.abort("web preview"); }
+    let key = get(&ctx.shared,|s|s.state["web"]["key"].clone());
+    #[cfg(feature = "ui-age")]
+    if age_host::is_active() && !wait(&ctx.shared, |s| s.events.iter().any(|e|e["kind"]=="age.frame"
+        && e["data"]["visualSnapshot"] == true), 3400) { return ctx.abort("web frame not presented"); }
+    ctx.command(Cmd::Web(Export));
+    if !wait(&ctx.shared, |s|s.events.iter().filter(|e|e["kind"] == "web.done").count() == 2,2200) {
+        return ctx.abort("web export");
+    }
+    let index = target.join("index.html");
+    let bytes = std::fs::read_to_string(&index).unwrap_or_default();
+    if !bytes.contains("<nav ") || !bytes.contains("<math ") { return ctx.abort("web package"); }
+    ctx.command(Cmd::Web(Export));
+    if !wait(&ctx.shared, |s|s.state["web"]["confirm"] == true,1300) { return ctx.abort("web overwrite prompt"); }
+    ctx.command(Cmd::Web(Cancel));
+    ctx.command(Cmd::Web(Toggle));
+    ctx.command(Cmd::Workspace(true));
+    let pass = wait(&ctx.shared, |s|s.state["web"]["open"] == false && s.state["web"]["confirm"] == false
+        && s.state["web"]["key"] == key && s.editor_text == source && s.state["ui"]["workspace"] == "layout"
+        && s.events.iter().filter(|e|e["kind"]=="web.done").all(|e|e["data"]["key"]==key),800)
+        && std::fs::read_to_string(index).ok() == Some(bytes);
+    ctx.log("web.roundtrip",json!({"pass":pass,"key":key,"backend":active_backend_name()}));
+    ctx.command(Cmd::Exit);
+}
+
 fn stage_visual(ctx: &Ctx, palette: bool) {
     let path = ctx.out.join("visual.ad");
     let original = if palette {

@@ -19,6 +19,8 @@ use auto_ui_runtime::ui::component::FocusRequest;
 mod app_view;
 #[path = "visual.rs"]
 mod visual;
+#[path = "web.rs"]
+mod web;
 #[path = "app_script.rs"]
 mod app_script;
 #[cfg(feature = "ui-age")]
@@ -80,6 +82,7 @@ struct EditorStep {
 #[derive(Clone, Debug)]
 pub enum Msg {
     Tick,
+    Web(web::Action),
     EditorChanged(u64),
     SwitchEditor,
     Bold,
@@ -173,6 +176,7 @@ struct PdfDoc {
 /// 脚本线程发给界面的命令。
 #[derive(Clone, Debug)]
 pub enum Cmd {
+    Web(web::Action),
     Open(PathBuf),
     #[allow(dead_code)]
     New,
@@ -239,6 +243,7 @@ pub struct Shared {
 }
 
 pub struct App {
+    web: web::Panel,
     doc: DocumentState,
     presets: PresetsFile,
     recovery: RecoveryStore,
@@ -497,6 +502,7 @@ impl App {
             Ok(doc) => {
                 self.notice = None;
                 self.doc = doc;
+                self.web.reset();
                 self.push_editor_text();
                 self.load_presets(path);
                 self.open_preview(path.to_path_buf(), None);
@@ -535,6 +541,7 @@ impl App {
 
     fn new_document(&mut self) {
         self.doc = DocumentState::new_untitled();
+        self.web.reset();
         self.doc.set_text(UNTITLED);
         self.push_editor_text();
         self.presets = PresetsFile::defaults();
@@ -1624,6 +1631,7 @@ impl App {
                 "reason": self.diagnostic_target(d).err() })).collect::<Vec<_>>() });
         let caret_heading_json = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i))).map(|h| json!({ "id": h.id, "line0": h.line }));
         let mut state = json!({
+            "web": self.web.state(),
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
             "layoutStatus": self.layout_status(), "preset": self.presets.selected, "diagnostics": self.preview.diagnostics.iter().map(|d| json!({ "code": d.code, "message": d.message, "error": d.is_error() })).collect::<Vec<_>>(),
             "notice": self.notice.as_ref().map(|n| json!({ "kind": n.kind, "text": n.text, "choices": n.choices.iter().map(|c| c.0).collect::<Vec<_>>() })),
@@ -1668,6 +1676,7 @@ impl App {
         }
         for command in commands {
             match command {
+                Cmd::Web(action) => self.on(Msg::Web(action)),
                 Cmd::Open(path) => self.load_document(&path),
                 Cmd::New => self.on(Msg::New),
                 Cmd::SetText(text) => {
@@ -1772,8 +1781,10 @@ impl Component for App {
         match msg {
             Msg::Tick => {
                 self.run_commands();
+                self.poll_web();
                 self.poll();
             }
+            Msg::Web(action) => self.web_action(action),
             Msg::EditorChanged(epoch) => self.editor_changed(epoch),
             Msg::SwitchEditor => self.switch_editor(),
             Msg::Bold => self.style_selection(visual::palette::Style::Strong),
@@ -2133,6 +2144,7 @@ impl Default for App {
         #[cfg(not(test))]
         ensure_auto_session(active_backend_name(), None);
         let mut app = App {
+            web: web::Panel::default(),
             doc: DocumentState::new_untitled(),
             presets: PresetsFile::defaults(),
             recovery: RecoveryStore::new(auto_pub::recover::RecoveryStore::default_location().unwrap_or_else(|| std::env::temp_dir().join("AutoPub").join("recovery"))),

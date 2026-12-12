@@ -32,9 +32,13 @@ impl App {
     pub(crate) fn app_view(&self) -> View<Msg> {
         let geometry = self.geometry();
         let body = if self.workspace_layout { self.layout_view(geometry) } else { self.writing_view(geometry) };
-        let base = View::col()
+        let mut base = View::col()
             .style("h-full gap-0 bg-[#f4f3ec] text-neutral-900")
-            .child(self.top_bar())
+            .child(self.top_bar());
+        if self.web.open {
+            base = base.child(self.web_panel());
+        }
+        let base = base
             .child(body)
             .child(self.status_bar())
             .build();
@@ -139,6 +143,45 @@ impl App {
             .build()
     }
 
+    fn web_panel(&self) -> View<Msg> {
+        use web::Action::*;
+        let panel = &self.web;
+        let opts = &panel.options;
+        let field = |key: &'static str, label: &'static str, value: &str, style: &str| {
+            View::input(label).value(value.to_owned())
+                .on_text(move |v| Msg::Web(Field(key,v))).style(style).build()
+        };
+        let mut templates = View::row().spacing(6).style("items-center");
+        for (label,id) in [("经典随笔","classic"),("现代博客","modern"),("技术文章","technical")] {
+            templates = templates.child(tool(label,opts.template == id, Msg::Web(Template(id))));
+        }
+        let first = templates.child(fill())
+            .child(tool("手机 375", false, Msg::Web(Preview(375))))
+            .child(tool("桌面 1280", false, Msg::Web(Preview(1280)))).build();
+        let small = "w-[60px] border border-neutral-300 rounded px-2 py-1 text-sm bg-white";
+        let params = View::row().spacing(8).style("items-center")
+            .child(text("字号", "text-xs")).child(field("font","18",&opts.font,small))
+            .child(text("栏宽", "text-xs")).child(field("width","720",&opts.width,small))
+            .child(text("强调色", "text-xs")).child(field("accent","#116559",&opts.accent,
+                "w-[104px] border border-neutral-300 rounded px-2 py-1 text-sm bg-white"))
+            .build();
+        let mut export = View::row().spacing(8).style("items-center")
+            .child(text("输出目录", "text-xs"))
+            .child(field("output","输入新目录的完整路径",&panel.output,
+                "flex-1 min-w-0 border border-neutral-300 rounded px-2 py-1 text-sm bg-white"));
+        if panel.prior.is_some() {
+            export = export.child(tool("取消", false, Msg::Web(Cancel)))
+                .child(View::button_styled("确认覆盖",Msg::Web(Confirm),PRIMARY));
+        } else {
+            export = export.child(View::button_styled("导出网页",Msg::Web(Export),
+                if panel.busy() {PRIMARY_OFF} else {PRIMARY}));
+        }
+        let mut rows = View::col().spacing(6).style("w-full shrink-0 px-4 py-2 bg-white border-b border-neutral-300")
+            .child(first).child(params).child(export.build());
+        if !panel.status.is_empty() { rows = rows.child(text(&panel.status, "text-xs text-neutral-700")); }
+        rows.build()
+    }
+
     fn top_bar(&self) -> View<Msg> {
         let layout = self.workspace_layout;
         View::col()
@@ -157,6 +200,7 @@ impl App {
                     .child(View::row().spacing(4).child(tab("写作", !layout, Msg::Workspace(false))).child(tab("版式", layout, Msg::Workspace(true))).build())
                     .child(View::row().spacing(8).style("items-center")
                         .child(text(self.selected_preset().name, "text-xs text-neutral-700"))
+                        .child(tab("网页", self.web.open, Msg::Web(web::Action::Toggle)))
                         .child(View::button_styled("导出 PDF".to_string(), Msg::ExportStart, if self.export_blocker().is_none() || ui_off("gate") { PRIMARY } else { PRIMARY_OFF }))
                         .build())
                     .build(),
@@ -336,7 +380,7 @@ impl App {
         let mut items: Vec<View<Msg>> = vec![View::row()
             .spacing(8)
             .style("items-center px-3 py-1 border-b border-neutral-300 bg-[#faf9f4]")
-            .child(text(format!("诊断（{}）· 第 {} 版", diagnostics.len(), self.preview.revision), "text-xs font-bold text-neutral-900"))
+            .child(text(format!("PDF 诊断（{}）· 第 {} 版", diagnostics.len(), self.preview.revision), "text-xs font-bold text-neutral-900"))
             .child(fill())
             .child(tool("收起", false, Msg::DiagToggle))
             .build()];
@@ -347,9 +391,11 @@ impl App {
             let target = self.diagnostic_target(diag);
             let (chip, chip_style) = if diag.is_error() { ("错误", "text-red-700 bg-red-50 border-red-300") } else { ("警告", "text-amber-800 bg-amber-50 border-amber-500") };
             let chip_style = format!("shrink-0 text-[11px] border rounded-md px-1 {chip_style}");
-            let mut row = View::row().spacing(8).style("items-start px-3 py-1 border-b border-neutral-200");
-            row = row.child(text(format!(" {chip} "), &chip_style));
-            row = row.child(text(format!("{}  {}", diag.code, App::diag_text(diag)), "flex-1 text-xs text-neutral-900"));
+            let mut row = View::col().spacing(4).style("w-full px-3 py-1 border-b border-neutral-200")
+                .child(View::row().spacing(8).style("items-center")
+                    .child(text(format!(" {chip} "), &chip_style))
+                    .child(text(&diag.code,"text-xs font-bold text-neutral-900")).build())
+                .child(text(App::diag_text(diag), "w-full text-xs text-neutral-900"));
             row = match &target {
                 Ok((how, line)) => row
                     .child(text(format!("第 {} 行 · {}", line.0 + 1, match *how { "token" => "按消息里的名字", "key" => "按诊断指出的键", _ => "按块出现号" }), "shrink-0 text-[11px] text-neutral-600"))
@@ -486,7 +532,7 @@ impl App {
             bar = bar.child(text("已高亮页面块对应的源稿范围", "text-xs text-emerald-800"));
         }
         if let Some(reason) = self.export_blocker().filter(|_| !ui_off("gate")) {
-            bar = bar.child(text(format!("导出不可用：{reason}"), "text-xs text-amber-800"));
+            bar = bar.child(text(format!("PDF 导出不可用：{reason}"), "text-xs text-amber-800"));
         }
         bar.child(fill()).child(text(format!("第 {} 版", self.preview.revision), "text-xs text-neutral-700")).build()
     }

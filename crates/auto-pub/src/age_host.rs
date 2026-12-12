@@ -546,7 +546,7 @@ impl FrameSource for AgeAppSource {
         self.bitmap_followup = false;
         if VISUAL_CAPTURE.get().is_some()
             && self.ui.component().writing.visual()
-            && self.ui.component().doc.is_dirty()
+            && (self.ui.component().doc.is_dirty() || self.ui.component().web.open)
         {
             let _ = VISUAL_REV.compare_exchange(u64::MAX, self.rev, Ordering::Relaxed, Ordering::Relaxed);
         }
