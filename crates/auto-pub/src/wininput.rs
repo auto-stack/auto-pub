@@ -146,6 +146,12 @@ mod imp {
         std::thread::sleep(std::time::Duration::from_millis(120));
     }
 
+    pub fn post_ctrl_shift_key(raw: isize, key: u16) {
+        SHIFT_ARMED.store(true, std::sync::atomic::Ordering::SeqCst);
+        post_ctrl_key(raw, key);
+        SHIFT_ARMED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub fn post_shift_keys(raw: isize, keys: &[u16]) {
         SHIFT_ARMED.store(true, std::sync::atomic::Ordering::SeqCst);
         post_vk(raw, 0xA0, false);
@@ -274,6 +280,11 @@ mod imp {
     fn key_lparam(vk: u16, up: bool) -> isize {
         let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as isize;
         let mut value = 1 | (scan << 16);
+        // winit distinguishes navigation keys from the numeric keypad using
+        // the extended scan bit. A VK alone can look like Numpad6 or Numpad7.
+        if matches!(vk, 0x21..=0x28 | 0x2D | 0x2E) {
+            value |= 1 << 24;
+        }
         if up {
             value |= 3 << 30;
         }
@@ -622,6 +633,7 @@ pub mod imp {
         (false, false)
     }
     pub fn post_ctrl_key(_: isize, _: u16) {}
+    pub fn post_ctrl_shift_key(_: isize, _: u16) {}
     pub fn post_shift_keys(_: isize, _: &[u16]) {}
     pub fn post_horizontal_drag(_: isize, _: i32, _: i32, _: i32) {}
     pub fn seen_counts() -> (u32, u32, u32) {

@@ -15,7 +15,7 @@ const AUTODOWN = process.env.AUTOPUB_AUTODOWN ?? path.resolve(HERE, '../../auto-
 const fail = (code, message, details) => Object.assign(new Error(message), { code, details });
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-export const PARAMS = ['fontSize', 'columns', 'paper', 'margin', 'headerText'];
+export const PARAMS = ['fontSize', 'columns', 'paper', 'margin', 'headerText', 'colorMode'];
 /** 出版模板执行端：`legacy` 为已验旧 AutoVM，`ace` 为当前 ACE。 */
 export const ENGINES = ['legacy', 'ace'];
 
@@ -27,6 +27,9 @@ export function validateParams(params, template = 'academic') {
     if (value === undefined || value === null || value === '') continue;
     if (typeof value !== 'string' || /[\r\n\0]/.test(value)) throw fail('E_OPTION_VALUE', `${field} 必须是单行字符串`);
     out[field] = value;
+  }
+  if (out.colorMode !== undefined && !['color', 'mono'].includes(out.colorMode)) {
+    throw fail('E_OPTION_VALUE', 'colorMode 须为 color 或 mono');
   }
   if (out.columns !== undefined) {
     if (!/^[1-3]$/.test(out.columns)) throw fail('E_OPTION_VALUE', 'columns 取值为 1 到 3');

@@ -238,6 +238,41 @@ impl App {
         View::scrollable(View::col().spacing(6).children(items).build()).style("flex-1 min-h-0").build()
     }
 
+    fn inline_tools(&self) -> View<Msg> {
+        use visual::palette::{Style, TOOLS};
+        let active = self.writing.palette;
+        let colors = [
+            "text-[#b42335]", "text-[#086b4c]", "text-[#174ca2]", "text-neutral-700",
+            "bg-[#ffee99]", "bg-[#ffd5e1]", "bg-[#cfe8ff]", "bg-neutral-100",
+        ];
+        let mut menu = View::col().spacing(6).style("bg-white rounded-lg border border-neutral-200 p-3");
+        for (row, title) in ["字色", "底色"].iter().enumerate() {
+            let mut line = View::row().spacing(4).style("items-center")
+                .child(text(*title, "text-xs text-neutral-600"));
+            for i in row * 4..row * 4 + 4 {
+                let (label, style) = TOOLS[i];
+                let border = if active == Some(i) { "border-[#0b6b4f]" } else { "border-neutral-200" };
+                let css = format!("{} {border} border rounded-md text-sm px-2 py-1 hover:bg-black/5", colors[i]);
+                line = line.child(View::button_styled(label.to_owned(), Msg::InlineStyle(style), &css));
+            }
+            menu = menu.child(line.build());
+        }
+        let palette = View::Popover {
+            anchor: PopoverAnchor::Widget(Box::new(tool("配色", active.is_some(), Msg::Palette))),
+            content: Box::new(menu.child(text("方向键选择    Enter 应用    Esc 取消", "text-xs text-neutral-500")).build()),
+            placement: PopoverPlacement::Bottom,
+            open: active.is_some(),
+            on_dismiss: Some(Msg::Palette),
+        };
+        View::row().style("items-center px-2 py-1 border-b border-neutral-200")
+            .child(tool("加粗", false, Msg::Bold))
+            .child(tool("斜体", false, Msg::InlineStyle(Style::Italic)))
+            .child(tool("下划线", false, Msg::InlineStyle(Style::Underline)))
+            .child(palette)
+            .child(text(" Ctrl+Shift+H   / 插入", "text-xs text-neutral-500"))
+            .build()
+    }
+
     fn editor_column(&self, geometry: Geometry) -> View<Msg> {
         View::col()
             .style(&format!("w-[{:.0}px] shrink-0 h-full min-h-0 gap-0 border-r {BORDER}", geometry.editor_w))
@@ -254,10 +289,7 @@ impl App {
             .children(self.find_panel())
             .child(if self.writing.visual() {
                 View::col().style("flex-1 min-h-0 w-full bg-white")
-                    .child(View::row().style("items-center px-2 py-1 border-b border-neutral-200")
-                        .child(tool("加粗", false, Msg::Bold))
-                        .child(text("  选中文字设置格式   ·   输入 / 插入内容", "text-xs text-neutral-500"))
-                        .build())
+                    .child(self.inline_tools())
                     .child(View::scrollable(View::AutodownEditor {
                         key: self.writing.key(),
                         value: self.writing.seed().to_owned(),
@@ -421,6 +453,14 @@ impl App {
         items.push(row.build());
         if let Some(error) = self.layout_errors.get("columns") {
             items.push(text(format!("不能应用：{error}"), "text-xs text-red-700"));
+        }
+        let mono = preset.params.get("colorMode").is_some_and(|value| value == "mono");
+        items.push(View::row().spacing(6)
+            .child(tool("彩色", !mono, Msg::LayoutField("colorMode".into(), "color".into())))
+            .child(tool("黑白", mono, Msg::LayoutField("colorMode".into(), "mono".into())))
+            .build());
+        if mono {
+            items.push(text("字色转下划线，底色转浅灰。", "text-xs text-neutral-600"));
         }
         items.push(btn("保存为默认方案", Msg::SavePresets));
         let left = View::col().spacing(8).style("w-[320px] shrink-0 h-full p-4 border-r bg-[#faf9f4]").children(items).build();

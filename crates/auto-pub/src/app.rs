@@ -83,6 +83,8 @@ pub enum Msg {
     EditorChanged(u64),
     SwitchEditor,
     Bold,
+    Palette,
+    InlineStyle(visual::palette::Style),
     Zoom(f32),
     FitWidth,
     Actual,
@@ -1640,7 +1642,9 @@ impl App {
         state["scroll"] = json!({ "x": self.scroll_x_holder, "y": self.scroll_y, "target": self.scroll_target, "viewport": shared.viewport });
         if self.writing.visual() {
             let core = auto_ui_runtime::ui::autodown_editor::autodown_editor(&self.writing.key());
-            state["visual"] = json!({"epoch":self.writing.epoch(), "blocks":core.block_rects().len(), "focus":core.focused_block()});
+            state["visual"] = json!({"epoch":self.writing.epoch(), "blocks":core.block_rects().len(),
+                "focus":core.focused_block(), "palette":self.writing.palette,
+                "range":core.text_selection().map(|(a,b)| [a.block,a.offset,b.block,b.offset])});
         }
         shared.ticks += 1;
         shared.pages_loaded = ready;
@@ -1772,7 +1776,9 @@ impl Component for App {
             }
             Msg::EditorChanged(epoch) => self.editor_changed(epoch),
             Msg::SwitchEditor => self.switch_editor(),
-            Msg::Bold => self.bold_selection(),
+            Msg::Bold => self.style_selection(visual::palette::Style::Strong),
+            Msg::Palette => self.toggle_palette(),
+            Msg::InlineStyle(style) => self.style_selection(style),
             Msg::Zoom(delta) => {
                 self.zoom = (self.zoom * delta).clamp(0.25, 4.0);
                 self.fit_width = false;

@@ -76,6 +76,182 @@ fn type_key(app: &mut App, key: EditorKey) {
 }
 
 #[test]
+fn palette_keyboard_and_native_selection_survive_history_and_reopen() {
+    use palette::Style;
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let path = tempfile::tempdir().unwrap();
+    let file = path.path().join("colors.ad");
+    let mut app = App::default();
+    let text = "---\ntitle: 文稿\n---\n\n甲**研究🙂**[说明](doc/read)甲\n";
+    std::fs::write(&file, text).unwrap();
+    app.doc = DocumentState::open(&file).unwrap();
+    open_visual(&mut app);
+    focus_block(&mut app, 0);
+    let editor = autodown_editor(&app.writing.key());
+    assert!(editor.focus_text_range(0, 3, 13));
+    assert!(app.palette_key(0x48, 3));
+    assert!(app.palette_key(0x27, 0));
+    assert!(app.palette_key(0x1b, 0));
+    assert_eq!(app.doc.text, text);
+    let rev = app.doc.revision;
+    assert!(app.palette_key(0x48, 3));
+    assert!(app.palette_key(0x0d, 0));
+    assert_eq!(app.doc.revision, rev + 1);
+    assert!(app.palette_key(0x48, 3));
+    assert!(app.palette_key(0x28, 0));
+    assert!(app.palette_key(0x0d, 0));
+    assert_eq!(
+        app.doc.text,
+        text.replace("**研究🙂**", "==**研究🙂**=={fg=red bg=yellow}")
+    );
+    let both = app.doc.text.clone();
+    app.on(Msg::InlineStyle(Style::Ink("")));
+    assert_eq!(app.doc.text, both.replace("fg=red ", ""));
+    app.on(Msg::InlineStyle(Style::Paper("")));
+    assert_eq!(app.doc.text, text);
+    app.history_step(false);
+    assert_eq!(app.doc.text, both.replace("fg=red ", ""));
+    app.history_step(false);
+    assert_eq!(app.doc.text, both);
+    app.history_step(true);
+    app.history_step(false);
+    assert!(editor.focus_text_range(0, 13, 19));
+    app.on(Msg::InlineStyle(Style::Paper("blue")));
+    let saved = both.replace("[说明](doc/read)", "==[说明](doc/read)=={bg=blue}");
+    assert_eq!(app.doc.text, saved);
+    app.on(Msg::SwitchEditor);
+    assert!(matches!(app.doc.save(), SaveResult::Saved(_)));
+    app.doc = DocumentState::open(&file).unwrap();
+    open_visual(&mut app);
+    assert_eq!(app.doc.text, saved);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), saved);
+}
+
+#[test]
+fn palette_fixture_edits_middle_run_and_keeps_code_language_separate() {
+    use palette::Style;
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::default();
+    let fixture = include_str!("../../../tests/fixtures/color.ad").replace("\r\n", "\n");
+    let original = format!("{fixture}\n```rust\nlet n = 3;\n```");
+    app.doc.set_text(&original);
+    open_visual(&mut app);
+    focus_block(&mut app, 3);
+    let editor = autodown_editor(&app.writing.key());
+    let lo = "相同文字　".len();
+    assert!(editor.focus_text_range(3, lo, lo + "相同文字".len()));
+    for (ink, bg) in [("red", "blue"), ("green", "pink"), ("blue", "yellow")] {
+        app.on(Msg::InlineStyle(Style::Ink(ink)));
+        app.on(Msg::InlineStyle(Style::Paper(bg)));
+        assert_eq!(
+            app.doc.text,
+            original.replace("fg=blue bg=yellow", &format!("fg={ink} bg={bg}"))
+        );
+    }
+    app.on(Msg::InlineStyle(Style::Italic));
+    assert_eq!(
+        app.doc.text,
+        original.replace("==相同文字==", "==*相同文字*==")
+    );
+    app.on(Msg::InlineStyle(Style::Italic));
+    app.on(Msg::InlineStyle(Style::Underline));
+    assert_eq!(
+        app.doc.text,
+        original.replace("==相同文字==", "==__相同文字__==")
+    );
+    app.on(Msg::InlineStyle(Style::Underline));
+    app.on(Msg::SwitchEditor);
+    let python = original.replace("```rust", "```python");
+    app.apply_writing(python.clone());
+    app.sync_source();
+    app.on(Msg::SwitchEditor);
+    focus_block(&mut app, 3);
+    assert_eq!(app.doc.text, python);
+    assert!(app.doc.text.starts_with(&fixture));
+    assert!(editor.focus_text_range(3, lo, lo + "相同文字".len()));
+    app.on(Msg::InlineStyle(Style::Ink("")));
+    assert_eq!(
+        app.doc.text,
+        python.replace("fg=blue bg=yellow", "bg=yellow")
+    );
+}
+
+#[test]
+fn palette_rejects_cross_block_and_fence_without_partial_edits() {
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::default();
+    let text = "正文\n\n```rust\nlet n = 3;\n```";
+    app.doc.set_text(text);
+    open_visual(&mut app);
+    focus_block(&mut app, 0);
+    let editor = autodown_editor(&app.writing.key());
+    let rev = app.doc.revision;
+    editor.set_doc_selection(
+        SelAnchor {
+            block: 0,
+            offset: 0,
+        },
+        SelAnchor {
+            block: 1,
+            offset: 3,
+        },
+    );
+    app.on(Msg::InlineStyle(palette::Style::Paper("pink")));
+    assert!(app.notice.take().is_some());
+    assert_eq!(app.doc.text, text);
+    assert!(editor.focus_text_range(1, 0, 3));
+    app.on(Msg::InlineStyle(palette::Style::Ink("red")));
+    assert!(app.notice.is_some());
+    assert_eq!(app.doc.text, text);
+    assert_eq!(app.doc.revision, rev);
+}
+
+#[test]
+fn slash_keyboard_inserts_four_block_kinds_and_undo_cancels_each() {
+    let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::default();
+    let initial = "正文";
+    app.doc.set_text(initial);
+    open_visual(&mut app);
+    for (query, prefix) in [
+        ("h1", "# "),
+        ("bullet", "- "),
+        ("callout", "$callout("),
+        ("code", "```"),
+    ] {
+        focus_block(&mut app, 0);
+        type_key(&mut app, EditorKey::Home);
+        type_key(&mut app, EditorKey::Char('/'));
+        type_key(&mut app, EditorKey::Escape);
+        assert_eq!(app.doc.text, initial);
+        for ch in format!("/{query}").chars() {
+            type_key(&mut app, EditorKey::Char(ch));
+        }
+        type_key(&mut app, EditorKey::Enter);
+        assert!(
+            app.doc.text.starts_with(prefix),
+            "{query}: {:?}",
+            app.doc.text
+        );
+        assert!(app.doc.text.contains(initial));
+        let root = autodown_core::markdown_parser::parse_blocks(&app.doc.text, true);
+        use autodown_core::block_model::BlockType;
+        assert_eq!(
+            root.children[0].kind,
+            match query {
+                "callout" => BlockType::Callout,
+                "code" => BlockType::Fence,
+                "h1" => BlockType::Heading,
+                "bullet" => BlockType::ListBlock,
+                _ => unreachable!(),
+            }
+        );
+        app.history_step(false);
+        assert_eq!(app.doc.text, initial);
+    }
+}
+
+#[test]
 fn visual_is_the_default_and_source_is_one_switch_away() {
     let _lock = EDITOR.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = App::default();

@@ -12,7 +12,7 @@ pub struct LeafMap {
     projection: Vec<(Range<usize>, Range<usize>)>,
 }
 
-fn collect<'a>(nodes: &'a [BlockNode], leaves: &mut Vec<&'a BlockNode>) {
+pub(super) fn collect<'a>(nodes: &'a [BlockNode], leaves: &mut Vec<&'a BlockNode>) {
     for node in nodes {
         use BlockType::*;
         match node.kind {

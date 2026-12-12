@@ -1,0 +1,15 @@
+---
+title: 行内颜色检验
+author: AutoPub
+lang: zh
+---
+
+# 色样对照
+
+常规文字与==红色样本 RED=={fg=red}、==绿色样本 GREEN=={fg=green}和==蓝色样本 BLUE=={fg=blue}。
+
+==黄色底纹 YELLOW=={bg=yellow}　==粉色底纹 PINK=={bg=pink}　==蓝色底纹 SKY=={bg=blue}
+
+相同文字　==相同文字=={fg=blue bg=yellow}　相同文字
+
+中文🙂　==**研究方法**=={fg=green bg=pink}　==[阅读说明](https://example.org/guide)=={fg=red}

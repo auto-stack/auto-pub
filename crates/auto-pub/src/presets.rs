@@ -118,12 +118,15 @@ impl PresetsFile {
 /// 校验模板参数，规则与 AutoDown 出版规范一致（见 `tools/session-host.mjs`）。
 pub fn validate_params(params: &BTreeMap<String, String>, template: &str) -> Result<(), String> {
     for (field, value) in params {
-        if !["fontSize", "columns", "paper", "margin", "headerText"].contains(&field.as_str()) {
+        if !["fontSize", "columns", "paper", "margin", "headerText", "colorMode"].contains(&field.as_str()) {
             return Err(format!("未知参数 {field}"));
         }
         if value.is_empty() || value.contains(['\r', '\n', '\0']) {
             return Err(format!("{field} 必须是非空单行字符串"));
         }
+    }
+    if params.get("colorMode").is_some_and(|value| !matches!(value.as_str(), "color" | "mono")) {
+        return Err("colorMode 须为 color 或 mono".into());
     }
     if let Some(columns) = params.get("columns") {
         if !matches!(columns.as_str(), "1" | "2" | "3") {

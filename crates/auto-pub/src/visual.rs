@@ -5,6 +5,8 @@ use auto_ui_runtime::ui::autodown_editor::{autodown_editor, autodown_editor_disp
 use auto_ui_runtime::ui::code_editor::core::with_font_system;
 #[path = "source_edit.rs"]
 mod source_edit;
+#[path = "palette.rs"]
+pub(super) mod palette;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
 use source_edit::{body_start, History, LeafMap};
 
@@ -19,6 +21,7 @@ pub(super) struct Writing {
     history: History,
     shared_history: bool,
     pub(super) composing: bool,
+    pub(super) palette: Option<usize>,
     map: std::sync::OnceLock<LeafMap>,
     pub(super) scroll: f32,
     jump: Option<(usize, usize)>,
@@ -54,6 +57,7 @@ impl Writing {
     }
 
     pub(super) fn mount(&mut self, source: &str, visual: bool) {
+        self.palette = None;
         self.map.take();
         self.jump = None;
         self.select_to = None;
@@ -206,7 +210,10 @@ impl App {
             return;
         }
         match self.writing.changed(&self.doc.text) {
-            Ok(Some(text)) => self.apply_writing(text),
+            Ok(Some(text)) => {
+                self.apply_writing(text);
+                self.refresh_focus_style();
+            }
             Ok(None) => (),
             Err(()) => {
                 self.writing.mount(&self.doc.text, false);
@@ -403,43 +410,5 @@ impl App {
         self.writing.select_to = Some(hi);
         self.drive_visual_jump();
         true
-    }
-
-    pub(super) fn bold_selection(&mut self) {
-        if !self.writing.visual || self.writing.composing {
-            return;
-        }
-        let editor = autodown_editor(&self.writing.key());
-        let body = &self.doc.text;
-        let target = match editor.text_selection() {
-            Some((a, b)) if a.block == b.block => self
-                .selected_source(a, b)
-                .filter(|r| self.leaf_map().visible_match(r.clone()).is_some()),
-            _ => None,
-        };
-        let Some(range) = target.filter(|r| {
-            body.get(r.clone())
-                .is_some_and(|s| !s.trim().is_empty() && !s.contains('\n'))
-        }) else {
-            self.notice(
-                "editor",
-                "请在同一段落内选择能唯一定位的文字。跨标记的格式请在源码中调整。",
-                vec![("知道了", Action::Cancel)],
-            );
-            return;
-        };
-        let selected = &body[range.clone()];
-        let mut text = self.doc.text.clone();
-        let caret;
-        if body[..range.start].ends_with("**") && body[range.end..].starts_with("**") {
-            caret = range.end - 2;
-            text.replace_range(range.start - 2..range.end + 2, selected);
-        } else {
-            caret = range.end + 2;
-            text.replace_range(range, &format!("**{selected}**"));
-        }
-        self.apply_writing(text);
-        self.writing.mount(&self.doc.text, true);
-        self.writing.jump = self.leaf_map().locate(&self.doc.text, caret);
     }
 }

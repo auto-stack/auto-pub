@@ -574,6 +574,10 @@ impl FrameSource for AgeAppSource {
     fn on_input(&mut self, input: &InputMsg) {
         let app = self.ui.component_mut();
         match input {
+            InputMsg::KeyPressed { key, modifiers, .. } if app.palette_key(*key as u32, *modifiers as u32) => {
+                self.rev += 1;
+                return;
+            }
             InputMsg::ImePreedit { text, .. } => app.writing.composing = !text.is_empty(),
             InputMsg::ImeCommit { .. } | InputMsg::ImeCancelled { .. } => app.writing.composing = false,
             InputMsg::KeyPressed { key: key @ (0x59 | 0x5A), modifiers, .. }

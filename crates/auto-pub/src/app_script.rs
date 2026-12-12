@@ -198,7 +198,8 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "scrollkeep" => stage_scrollkeep(&ctx),
         "caret" => stage_caret(&ctx),
         "age_v02" => stage_age_v02(&ctx),
-        "visual" => stage_visual(&ctx),
+        "visual" => stage_visual(&ctx, false),
+        "palette" => stage_visual(&ctx, true),
         _ => stage_main(&ctx),
     }
 }
@@ -209,9 +210,13 @@ fn sample_dir() -> PathBuf {
 
 // Only edit a newly created scratch manuscript. Observe the actual foreground
 // widget and its on_change path, separately from the core input tests.
-fn stage_visual(ctx: &Ctx) {
+fn stage_visual(ctx: &Ctx, palette: bool) {
     let path = ctx.out.join("visual.ad");
-    let original = "---\ntitle: 原生编辑验证\n---\n\n# 研究🙂方法\n\n实验记录。\n\n- 结果\n";
+    let original = if palette {
+        "---\ntitle: 正文配色\n---\n\n研究🙂方法\n\n==实验记录=={fg=blue bg=yellow}。\n\n- 结果\n"
+    } else {
+        "---\ntitle: 原生编辑验证\n---\n\n# 研究🙂方法\n\n实验记录。\n\n- 结果\n"
+    };
     let Ok(mut file) = std::fs::File::create_new(&path) else { return ctx.abort("fresh output directory required") };
     if std::io::Write::write_all(&mut file, original.as_bytes()).is_err() {
         return ctx.abort("fixture write failed");
@@ -237,17 +242,44 @@ fn stage_visual(ctx: &Ctx) {
     // position to this window without touching the user's physical cursor.
     let x = editor_x(&ctx.shared) + 30.;
     wininput::post_set_focus(hwnd);
-    for y in [190., 235., 185.] {
+    let rows = if palette { [164., 148., 181.] } else { [190., 235., 185.] };
+    for y in rows {
         let (px, py) = ((x * scale) as i32, (y * scale) as i32);
         if wininput::post_mouse_move(hwnd, px, py).is_err() { return ctx.abort("pointer move") }
         wininput::post_click(hwnd, px, py);
-        if wait(&ctx.shared, |s| s.state["visual"]["focus"].is_number(), 260) { break; }
+        if wait(&ctx.shared, |s| if palette { s.state["visual"]["focus"] == 0 }
+            else { s.state["visual"]["focus"].is_number() }, 260) { break; }
     }
     if !get(&ctx.shared, |s| s.state["visual"]["focus"].is_number()) { return ctx.abort("focus") }
-    wininput::post_key(hwnd, 0x51, false);
+    if palette {
+        if !get(&ctx.shared, |s| s.state["visual"]["focus"] == 0) { return ctx.abort("first paragraph focus") }
+        wininput::post_key(hwnd, 0x24, false);
+        if !wait(&ctx.shared, |s| s.state["visual"]["range"] == json!([0,0,0,0]), 500) {
+            return ctx.abort("first paragraph home");
+        }
+        wininput::post_shift_keys(hwnd, &[0x27, 0x27]);
+        let expected = json!([0, 0, 0, 6]);
+        if !wait(&ctx.shared, |s| s.state["visual"]["range"] == expected, 420) {
+            return ctx.abort("first two characters");
+        }
+        wininput::post_ctrl_shift_key(hwnd, 0x48);
+        if !wait(&ctx.shared, |s| s.state["visual"]["palette"] == 0, 700) {
+            return ctx.abort("palette shortcut");
+        }
+        if !get(&ctx.shared, |s| s.state["visual"]["range"] == expected) {
+            return ctx.abort("palette selection");
+        }
+        wininput::post_key(hwnd, 0x0D, false);
+    } else {
+        wininput::post_key(hwnd, 0x51, false);
+    }
     if !wait(&ctx.shared, |s| s.editor_text != original, 750) { return ctx.abort("native typing") }
     let changed = get(&ctx.shared, |s| s.editor_text.clone());
-    if changed.len() != original.len()+1 || changed.replace(['q','Q'],"") != original {
+    if palette {
+        if changed != original.replace("研究", "==研究=={fg=red}") {
+            return ctx.abort("unexpected palette range");
+        }
+    } else if changed.len() != original.len()+1 || changed.replace(['q','Q'],"") != original {
         return ctx.abort("unexpected edit");
     }
     if age {
@@ -282,7 +314,7 @@ fn stage_visual(ctx: &Ctx) {
             && s.events.iter().filter(|e| e["kind"] == "session.closed" && e["data"]["released"] == true).count() > closes
     }, 1800);
     if !pass { return ctx.abort("session cleanup or reopen") }
-    ctx.log("visual.roundtrip",json!({"pass":pass,"backend":active_backend_name(),"scale":scale,"startsVisual":starts_visual}));
+    ctx.log("visual.roundtrip",json!({"pass":pass,"palette":palette,"backend":active_backend_name(),"scale":scale,"startsVisual":starts_visual}));
     ctx.command(Cmd::Exit);
 }
 
