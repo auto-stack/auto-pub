@@ -87,6 +87,34 @@ impl LeafMap {
         Self { leaves, projection }
     }
 
+    pub fn change<'a>(
+        &self,
+        source: &str,
+        shown: &str,
+        edited: &'a str,
+    ) -> Option<(Range<usize>, &'a str)> {
+        let (old, inserted) = splice(shown, edited);
+        // A maximal prefix places an edit at the rightmost compatible
+        // occurrence. Slide it left through repeated characters. All possible
+        // placements must be contiguous in the original, too.
+        let overlap: usize = shown[..old.end]
+            .chars()
+            .rev()
+            .zip(edited[..old.start + inserted.len()].chars().rev())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum();
+        let target = self.source_range(source, shown, old.clone())?;
+        if overlap > 0 {
+            let left = old.start.checked_sub(overlap)?;
+            let all = self.source_range(source, shown, left..old.end)?;
+            if all.start + overlap != target.start || all.end != target.end {
+                return None;
+            }
+        }
+        Some((target, inserted))
+    }
+
     pub fn source_range(
         &self,
         source: &str,
@@ -340,6 +368,25 @@ mod tests {
         assert_eq!(map.visible_match(2..9), Some((0, 0, 7)));
         assert_eq!(map.source_range(source, shown, 7..7), None);
         assert_eq!(map.source_range(source, shown, 3..3), Some(5..5));
+    }
+
+    #[test]
+    fn repeated_characters_across_a_hidden_mark_do_not_guess_the_edit() {
+        for after in ["甲", "甲甲甲"] {
+            let shown = "甲甲";
+            let marked = "甲**甲**";
+            assert_eq!(
+                LeafMap::build(marked, shown).change(marked, shown, after),
+                None
+            );
+            let contiguous = "**甲甲**";
+            let (span, new) = LeafMap::build(contiguous, shown)
+                .change(contiguous, shown, after)
+                .unwrap();
+            let mut updated = contiguous.to_string();
+            updated.replace_range(span, new);
+            assert_eq!(updated, format!("**{after}**"));
+        }
     }
 
     #[test]

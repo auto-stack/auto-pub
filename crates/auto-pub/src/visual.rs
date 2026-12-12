@@ -6,7 +6,7 @@ use auto_ui_runtime::ui::code_editor::core::with_font_system;
 #[path = "source_edit.rs"]
 mod source_edit;
 use auto_ui_runtime::ui::autodown_editor::SelAnchor;
-use source_edit::{body_start, splice, History, LeafMap};
+use source_edit::{body_start, History, LeafMap};
 
 #[derive(Default)]
 pub(super) struct Writing {
@@ -93,11 +93,10 @@ impl Writing {
         if current == self.projection {
             return Ok(None);
         }
-        let (old, inserted) = splice(&self.projection, &current);
-        let target = self
+        let (target, inserted) = self
             .map
             .get_or_init(|| LeafMap::build(source, &self.projection))
-            .source_range(source, &self.projection, old)
+            .change(source, &self.projection, &current)
             .ok_or(())?;
         let mut updated = source.to_owned();
         updated.replace_range(target, inserted);
