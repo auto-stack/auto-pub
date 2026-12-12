@@ -230,3 +230,79 @@ impl App {
         }
     }
 }
+
+impl App {
+    // Build display-only intervals from a fresh parse. Formatting commands
+    // always read the original source and cannot pick up the private tint.
+    pub(crate) fn paint_private_marks(&mut self) {
+        use auto_pub::annotations::{Filter, Kind};
+        let ranges: Vec<_> = self
+            .notes
+            .store
+            .iter()
+            .flat_map(|s| s.all())
+            .filter(|n| n.kind == Kind::Highlight && n.matches(Filter::Open))
+            .filter_map(|n| n.anchor.as_ref()?.range())
+            .collect();
+        if ranges.is_empty() && self.notes.painted.is_empty() {
+            self.notes.redraw = false;
+            return;
+        }
+        let editor = autodown_editor(&self.writing.key());
+        let order = editor.leaf_order();
+        if order.is_empty() && !ranges.is_empty() {
+            return;
+        }
+        let mut blocks: std::collections::BTreeMap<usize, Vec<Range<usize>>> = self
+            .notes
+            .painted
+            .iter()
+            .map(|i| (*i, Vec::new()))
+            .collect();
+        for r in ranges {
+            for (i, segment) in self.leaf_map().visible_segments(r) {
+                blocks.entry(i).or_default().push(segment);
+            }
+        }
+        let mut painted = Vec::new();
+        for (i, ranges) in blocks {
+            let (Some(&block), Some(spans)) = (order.get(i), leaf(&self.doc.text, i)) else {
+                continue;
+            };
+            let mut runs = Vec::new();
+            let mut offset = 0;
+            for span in spans {
+                let end = offset + span.text.len();
+                let mut stops = vec![offset, end];
+                for range in &ranges {
+                    stops.extend(
+                        [range.start, range.end]
+                            .into_iter()
+                            .filter(|&n| n > offset && n < end),
+                    );
+                }
+                stops.sort_unstable();
+                stops.dedup();
+                for pair in stops.windows(2) {
+                    let mut run = span.clone();
+                    let Some(slice) = span.text.get(pair[0] - offset..pair[1] - offset) else {
+                        continue;
+                    };
+                    run.text = slice.into();
+                    if ranges.iter().any(|r| r.contains(&pair[0])) {
+                        let fg = attrGetStr(run.attrs.clone(), "fg", "");
+                        run = withPalette(run, &fg, "pink");
+                    }
+                    runs.push(run);
+                }
+                offset = end;
+            }
+            if editor.refresh_inline_styles(block, &runs) && !ranges.is_empty() {
+                painted.push(i);
+            }
+            self.age_dirty = true;
+        }
+        self.notes.painted = painted;
+        self.notes.redraw = false;
+    }
+}

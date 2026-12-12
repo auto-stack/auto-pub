@@ -21,6 +21,8 @@ mod app_view;
 mod visual;
 #[path = "web.rs"]
 mod web;
+#[path = "notes_panel.rs"]
+mod notes_panel;
 #[path = "app_script.rs"]
 mod app_script;
 #[cfg(feature = "ui-age")]
@@ -82,6 +84,7 @@ struct EditorStep {
 #[derive(Clone, Debug)]
 pub enum Msg {
     Tick,
+    Note(notes_panel::Action),
     Web(web::Action),
     EditorChanged(u64),
     SwitchEditor,
@@ -176,6 +179,7 @@ struct PdfDoc {
 /// 脚本线程发给界面的命令。
 #[derive(Clone, Debug)]
 pub enum Cmd {
+    Note(notes_panel::Action),
     Web(web::Action),
     Open(PathBuf),
     #[allow(dead_code)]
@@ -243,6 +247,7 @@ pub struct Shared {
 }
 
 pub struct App {
+    notes: notes_panel::Panel,
     web: web::Panel,
     doc: DocumentState,
     presets: PresetsFile,
@@ -497,11 +502,13 @@ impl App {
     }
 
     fn load_document(&mut self, path: &Path) {
+        if !self.notes_can_switch() { return; }
         match DocumentState::open(path) {
             Err(error) => self.notice("error", format!("无法打开 {}：{error}", path.display()), vec![("取消", Action::Cancel)]),
             Ok(doc) => {
                 self.notice = None;
                 self.doc = doc;
+                self.load_notes();
                 self.web.reset();
                 self.push_editor_text();
                 self.load_presets(path);
@@ -540,7 +547,9 @@ impl App {
     }
 
     fn new_document(&mut self) {
+        if !self.notes_can_switch() { return; }
         self.doc = DocumentState::new_untitled();
+        self.load_notes();
         self.web.reset();
         self.doc.set_text(UNTITLED);
         self.push_editor_text();
@@ -558,6 +567,7 @@ impl App {
     fn save(&mut self) {
         match self.doc.save() {
             SaveResult::Saved(path) => {
+                self.persist_notes();
                 let _ = self.recovery.discard(Some(&path));
                 self.draft_dirty = false;
                 self.notice = None;
@@ -584,6 +594,7 @@ impl App {
     }
 
     fn save_as(&mut self) {
+        if !self.notes_can_switch() { return; }
         let name = self.doc.display_name();
         let answer = run_save_dialog(&name);
         self.record("dialog", json!({ "kind": "save_as", "path": answer, "cancelled": answer.is_empty() }));
@@ -594,6 +605,7 @@ impl App {
         let from = self.doc.path.clone();
         match self.doc.save_as(&path, true) {
             SaveResult::Saved(path) => {
+                if from.as_ref() == Some(&path) { self.persist_notes(); } else { self.load_notes(); }
                 if let Some(old) = &from {
                     let _ = self.recovery.discard(Some(old));
                 }
@@ -1312,6 +1324,7 @@ impl App {
             Action::SaveAs => self.save_as(),
             Action::Overwrite => match self.doc.force_save() {
                 SaveResult::Saved(path) => {
+                    self.persist_notes();
                     let _ = self.recovery.discard(Some(&path));
                     self.draft_dirty = false;
                     self.notice = None;
@@ -1631,6 +1644,7 @@ impl App {
                 "reason": self.diagnostic_target(d).err() })).collect::<Vec<_>>() });
         let caret_heading_json = caret_heading.and_then(|i| self.outline.as_ref().and_then(|o| o.headings.get(i))).map(|h| json!({ "id": h.id, "line0": h.line }));
         let mut state = json!({
+            "notes": self.notes.state(),
             "web": self.web.state(),
             "docPath": self.doc.path, "docRevision": self.doc.revision, "dirty": self.doc.is_dirty(), "saveStatus": self.save_status(), "layoutRevision": self.preview.revision, "status": format!("{:?}", self.preview.status), "selection": selection, "findOpen": self.find_open, "query": self.query,
             "layoutStatus": self.layout_status(), "preset": self.presets.selected, "diagnostics": self.preview.diagnostics.iter().map(|d| json!({ "code": d.code, "message": d.message, "error": d.is_error() })).collect::<Vec<_>>(),
@@ -1676,6 +1690,7 @@ impl App {
         }
         for command in commands {
             match command {
+                Cmd::Note(action) => self.on(Msg::Note(action)),
                 Cmd::Web(action) => self.on(Msg::Web(action)),
                 Cmd::Open(path) => self.load_document(&path),
                 Cmd::New => self.on(Msg::New),
@@ -1781,10 +1796,12 @@ impl Component for App {
         match msg {
             Msg::Tick => {
                 self.run_commands();
+                self.poll_notes();
                 self.poll_web();
                 self.poll();
             }
             Msg::Web(action) => self.web_action(action),
+            Msg::Note(action) => self.note_action(action),
             Msg::EditorChanged(epoch) => self.editor_changed(epoch),
             Msg::SwitchEditor => self.switch_editor(),
             Msg::Bold => self.style_selection(visual::palette::Style::Strong),
@@ -1904,7 +1921,7 @@ impl Component for App {
                 self.nav_open = !self.nav_open;
                 self.record("ui.nav", json!({ "open": self.nav_open }));
             }
-            Msg::NavTab(files) => self.nav_tab_files = files,
+            Msg::NavTab(files) => { self.nav_tab_files = files; self.notes.open = false; }
             Msg::LayoutField(key, value) => self.set_layout_field(&key, &value),
             Msg::NarrowPane(preview) => {
                 self.narrow_preview = preview;
@@ -2144,6 +2161,7 @@ impl Default for App {
         #[cfg(not(test))]
         ensure_auto_session(active_backend_name(), None);
         let mut app = App {
+            notes: notes_panel::Panel::default(),
             web: web::Panel::default(),
             doc: DocumentState::new_untitled(),
             presets: PresetsFile::defaults(),

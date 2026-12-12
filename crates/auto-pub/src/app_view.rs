@@ -252,12 +252,76 @@ impl App {
                     .spacing(4)
                     .style("items-center px-2 py-2")
                     .child(tool("☰", false, Msg::NavToggle))
-                    .child(tool("大纲", !files, Msg::NavTab(false)))
-                    .child(tool("文件", files, Msg::NavTab(true)))
+                    .child(tool("大纲", !files && !self.notes.open, Msg::NavTab(false)))
+                    .child(tool("文件", files && !self.notes.open, Msg::NavTab(true)))
+                    .child(tool("笔记", self.notes.open, Msg::Note(notes_panel::Action::Open)))
                     .build(),
             )
-            .child(if files { self.file_views() } else { self.outline_view() })
+            .child(if self.notes.open { self.notes_view() } else if files { self.file_views() } else { self.outline_view() })
             .build()
+    }
+
+    fn notes_view(&self) -> View<Msg> {
+        use auto_pub::annotations::{Filter,Kind};
+        use notes_panel::Action::*;
+        let p=&self.notes;
+        let active=p.filter.unwrap_or(Filter::Open);
+        let mut col=View::col().spacing(8).style("w-full p-2")
+            .child(text("私人笔记 · 仅本机", "text-sm font-bold text-neutral-800"));
+        if p.store.is_none() {
+            col=col.child(text(if self.doc.path.is_none() {"请先保存稿件"} else {&p.status},"text-xs text-amber-800"));
+            if self.doc.path.is_some() { col=col.child(tool("重试读取",false,Msg::Note(Retry))); }
+            return col.build();
+        }
+        if p.editing() {
+            col=col.child(View::input("写下你的想法").value(p.body.clone()).on_text(|s|Msg::Note(Text(s)))
+                .style("w-full px-2 py-2 text-sm bg-white rounded border border-neutral-300").build())
+                .child(View::row().spacing(6)
+                    .child(View::button_styled("保存笔记",Msg::Note(Commit),PRIMARY))
+                    .child(tool("取消",false,Msg::Note(Cancel))).build());
+        } else {
+            col=col.child(tool("＋ 整稿笔记",false,Msg::Note(Begin(Kind::Document))))
+                .child(text("选中文字可批注或标记。仅放置光标时标记整行。","w-full text-xs text-neutral-500"));
+        }
+        if !p.status.is_empty() {
+            col=col.child(text(&p.status,if p.dirty() {"text-xs text-red-700"} else {"text-xs text-neutral-600"}));
+        }
+        if p.dirty() { col=col.child(tool("重试保存",false,Msg::Note(Retry))); }
+        let mut filters=View::row().spacing(2).style("items-center");
+        for (name,f) in [("未解决",Filter::Open),("已解决",Filter::Resolved),("待定位",Filter::Lost)] {
+            filters=filters.child(tool(name,f==active,Msg::Note(Show(f))));
+        }
+        col=col.child(filters.build());
+        let mut cards=Vec::new();
+        for note in p.store.iter().flat_map(|s|s.all()).filter(|n|n.matches(active)) {
+            let id=note.id;
+            let kind=match note.kind {Kind::Highlight=>"私人标记", Kind::Document=>"整稿", Kind::Comment=>"批注"};
+            let mut card=View::col().spacing(5).style("w-full p-2 bg-white rounded border border-neutral-200")
+                .child(text(format!("{kind}  #{id}"),"text-xs font-bold text-emerald-800"));
+            if let Some(anchor)=&note.anchor {
+                let quote:String=anchor.quote.chars().take(80).collect();
+                card=card.child(text(quote,"w-full text-xs bg-[#ffe7ed] text-neutral-700 px-1 py-1"));
+            }
+            if !note.body.is_empty() { card=card.child(text(&note.body,"w-full text-sm text-neutral-900")); }
+            let mut row=View::row().spacing(3);
+            if p.deleting==Some(id) {
+                row=row.child(tool("确认删除",false,Msg::Note(ConfirmDelete(id))))
+                    .child(tool("取消",false,Msg::Note(Cancel)));
+            } else {
+                if active==Filter::Lost {
+                    row=row.child(tool("重连",false,Msg::Note(Reconnect(id))));
+                } else {
+                    if note.anchor.is_some() {row=row.child(tool("定位",false,Msg::Note(Visit(id))));}
+                    row=row.child(tool(if note.resolved {"重开"} else {"解决"},false,Msg::Note(Resolve(id,!note.resolved))));
+                }
+                row=row.child(tool("编辑",false,Msg::Note(Edit(id)))).child(tool("删除",false,Msg::Note(Remove(id))));
+            }
+            cards.push(card.child(row.build()).build());
+        }
+        if cards.is_empty() {cards.push(text("此分类还没有笔记","text-xs text-neutral-500 px-2 py-2"));}
+        View::col().style("flex-1 min-h-0 w-full").child(col.build())
+            .child(View::scrollable(View::col().spacing(8).style("w-full p-2").children(cards).build())
+                .style("flex-1 min-h-0 w-full").build()).build()
     }
 
     fn file_views(&self) -> View<Msg> {
@@ -313,7 +377,8 @@ impl App {
             .child(tool("斜体", false, Msg::InlineStyle(Style::Italic)))
             .child(tool("下划线", false, Msg::InlineStyle(Style::Underline)))
             .child(palette)
-            .child(text(" Ctrl+Shift+H   / 插入", "text-xs text-neutral-500"))
+            .child(tool("私人标记",false,Msg::Note(notes_panel::Action::Begin(auto_pub::annotations::Kind::Highlight))))
+            .child(tool("批注",false,Msg::Note(notes_panel::Action::Begin(auto_pub::annotations::Kind::Comment))))
             .build()
     }
 

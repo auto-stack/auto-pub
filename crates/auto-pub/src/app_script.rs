@@ -201,6 +201,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "visual" => stage_visual(&ctx, false),
         "palette" => stage_visual(&ctx, true),
         "web" => stage_web(&ctx),
+        "notes" => stage_notes(&ctx),
         _ => stage_main(&ctx),
     }
 }
@@ -211,6 +212,77 @@ fn sample_dir() -> PathBuf {
 
 // Only edit a newly created scratch manuscript. Observe the actual foreground
 // widget and its on_change path, separately from the core input tests.
+fn stage_notes(ctx: &Ctx) {
+    use notes_panel::Action::*;
+    use auto_pub::annotations::{Filter,Kind};
+    let path = ctx.out.join("annotations.ad");
+    let text = include_str!("../../../tests/fixtures/annotations.ad");
+    if path.exists() || std::fs::write(&path,text).is_err() {return ctx.abort("fresh notes directory");}
+    ctx.command(Cmd::Open(path.clone()));
+    if !wait(&ctx.shared,|s|s.editor_text==text && s.state["layoutRevision"].as_u64().unwrap_or(0)>0
+        && s.state["visual"]["blocks"].as_u64().unwrap_or(0)>2,2000) {return ctx.abort("notes fixture");}
+    let note=|action|ctx.command(Cmd::Note(action));
+    note(Begin(Kind::Document));
+    note(Text("PRIVATE_DOCUMENT_012".into()));
+    note(Commit);
+    ctx.command(Cmd::Find("风速保持稳定。".into()));
+    ctx.command(Cmd::FindNext);
+    if !wait(&ctx.shared,|s|s.state["selection"]["start"][0]==7,900){return ctx.abort("first selection");}
+    ctx.command(Cmd::FindNext);
+    if !wait(&ctx.shared,|s|s.state["selection"]["start"][0]==9,900){return ctx.abort("second selection");}
+    let revision=ctx.layout_revision();
+    note(Begin(Kind::Comment));
+    note(Text("PRIVATE_COMMENT_012".into()));
+    note(Commit);
+    note(Begin(Kind::Highlight));
+    if !wait(&ctx.shared,|s|s.state["notes"]["painted"]==1 && s.state["notes"]["count"]==3
+        && s.state["notes"]["dirty"]==false,1100) {return ctx.abort("note creation");}
+    ctx.command(Cmd::SetCursor(11, 3));
+    if !wait(&ctx.shared,|s|s.state["visual"]["range"]==json!([3,3,3,3])
+        && s.state["selection"].is_null(),700){return ctx.abort("mixed block caret");}
+    note(Begin(Kind::Highlight));
+    if !wait(&ctx.shared,|s|s.state["notes"]["painted"]==2 && s.state["notes"]["count"]==4
+        && s.state["notes"]["dirty"]==false,800){return ctx.abort("mixed block highlight");}
+    note(Remove(4));
+    note(ConfirmDelete(4));
+    if !wait(&ctx.shared,|s|s.state["notes"]["painted"]==1 && s.state["notes"]["count"]==3,800){
+        return ctx.abort("restore mixed block");
+    }
+    note(Resolve(2,true));
+    note(Show(Filter::Resolved));
+    if !wait(&ctx.shared,|s|s.state["notes"]["resolved"]==1,500){return ctx.abort("resolve");}
+    note(Resolve(2,false));
+    note(Edit(2));
+    note(Text("PRIVATE_COMMENT_012_EDIT".into()));
+    note(Commit);
+    note(Show(Filter::Open));
+    ctx.command(Cmd::FindNext);
+    if !wait(&ctx.shared,|s|s.state["selection"]["start"][0]==7 && s.state["notes"]["resolved"]==0,700)
+        || revision!=ctx.layout_revision() {return ctx.abort("notes changed layout");}
+    let closes=count(&ctx.shared,"session.closed");
+    ctx.command(Cmd::Open(path.clone()));
+    if !wait(&ctx.shared,|s|s.events.iter().filter(|e|e["kind"]=="session.closed").count()>closes
+        && s.state["notes"]["count"]==3 && s.state["notes"]["painted"]==1,1600){return ctx.abort("notes reopen");}
+    note(Visit(2));
+    if !wait(&ctx.shared,|s|s.state["selection"]["start"][0]==9,900){return ctx.abort("notes revisit");}
+    ctx.command(Cmd::FindNext);
+    #[cfg(feature = "ui-age")]
+    if age_host::is_active() {
+        let _=age_host::VISUAL_CAPTURE.set(ctx.out.join("notes.png"));
+        note(Open);
+        if !wait(&ctx.shared,|s|s.events.iter().any(|e|e["kind"]=="age.frame" && e["data"]["visualSnapshot"]==true),2300) {
+            return ctx.abort("notes frame");
+        }
+    }
+    note(Remove(1));
+    note(ConfirmDelete(1));
+    let pass=wait(&ctx.shared,|s|s.state["notes"]["count"]==2 && s.state["notes"]["dirty"]==false
+        && s.state["dirty"]==false && s.editor_text==text,700)
+        && std::fs::read_to_string(&path).as_deref().ok()==Some(text);
+    ctx.log("notes.roundtrip",json!({"pass":pass,"originalLayout":revision}));
+    ctx.command(Cmd::Exit);
+}
+
 fn stage_web(ctx: &Ctx) {
     use web::Action::*;
     let path = ctx.out.join("blog.ad");

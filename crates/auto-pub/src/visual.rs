@@ -376,6 +376,19 @@ impl App {
         self.age_dirty = true;
     }
 
+    pub(super) fn visit_note_range(&mut self, range: std::ops::Range<usize>) {
+        if self.writing.visual {
+            if let Some((block,a,b)) = self.leaf_map().visible_match(range.clone()) {
+                self.writing.jump = Some((block,a));
+                self.writing.select_to = Some(b);
+                self.drive_visual_jump();
+                return;
+            }
+        }
+        let (line,col) = line_col(&self.doc.text, self.doc.text[..range.start].encode_utf16().count());
+        self.focus_source(line,col);
+    }
+
     pub(super) fn visual_find_next(&mut self) -> bool {
         if self.query.is_empty() {
             return false;

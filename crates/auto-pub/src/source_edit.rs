@@ -160,6 +160,20 @@ impl LeafMap {
         Some(start..end)
     }
 
+    pub fn visible_segments(&self, range: Range<usize>) -> Vec<(usize, Range<usize>)> {
+        let mut runs = Vec::new();
+        for (block, spans) in self.leaves.iter().enumerate() {
+            for (view, raw) in spans {
+                let lo = raw.start.max(range.start);
+                let hi = raw.end.min(range.end);
+                if lo < hi {
+                    runs.push((block, view.start + (lo - raw.start)..view.start + (hi - raw.start)));
+                }
+            }
+        }
+        runs
+    }
+
     pub fn visible_match(&self, range: Range<usize>) -> Option<(usize, usize, usize)> {
         for (index, spans) in self.leaves.iter().enumerate() {
             for (view, raw) in spans {
@@ -366,6 +380,7 @@ mod tests {
         assert_eq!(map.selection((0, 7), (0, 0)), Some(2..9));
         assert_eq!(map.selection((0, 7), (0, 10)), Some(11..14));
         assert_eq!(map.visible_match(2..9), Some((0, 0, 7)));
+        assert_eq!(map.visible_segments(2..14), vec![(0, 0..7), (0, 7..10)]);
         assert_eq!(map.source_range(source, shown, 7..7), None);
         assert_eq!(map.source_range(source, shown, 3..3), Some(5..5));
     }
