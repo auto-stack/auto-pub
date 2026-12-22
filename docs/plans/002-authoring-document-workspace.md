@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-002
-status: executing
+status: reviewed
 feature_name: authoring-document-workspace
 author: [codex]
 created_at: 2026-12-04
@@ -50,3 +50,5 @@ E-01～E-05 的文件与状态部分已通过。T-02 的界面接线和大纲定
 ## 复审记录
 
 2026-12-23 · stage: work · PLAN-002 r2 · T-02 尾项完成，`current_step: 5/5`，execution_done，进入正式复审。AutoDown 语法在 AutoUI `e22e054fd5b5f3d03c009263013f635e0e094db5` 交付（`code_editor::core::highlight::tests` 6/6 pass），AutoPub 代码接入提交 `6c743b6e7770dc28161b4135a3e3d88bd6a13aa4`（本段所在的计划/证据提交只改文档与勾选，不改源码），新增单测 `app::tests::source_lang_uses_autodown_grammar` 墙钟 0.7215s（<10s），bin 单测 26/26、workspace 5/5、editor_ime 4/4 通过，原生 `source-syntax` 回放与截图通过（截图见 [002 结果](../plans/evidence/002-results.md)）。E-01～E-05 验收条件原文未改，原验收证据继续有效。微软拼音仍按既有裁定移出支持范围。
+
+2026-12-23 · stage: review · PLAN-002 r2 · review_scope: final · verdict: pass · E-01～E-05 与 T-01～T-05。冻结 `reviewed_commit=0aca0498591d014d939686fb7f3133fb98374a84`（源码同 `6c743b6e7770dc28161b4135a3e3d88bd6a13aa4`，后续复审提交只含本状态回执与正式复审文档，源码 diff 为空）。复审独立重跑预编译测试：新单测 1.0863s（<10s）、bin 26/26、workspace 5/5、editor_ime 4/4、上游语法反例单测 1.1405s 全部通过；链接与验收表原文核对通过。正式复审：[../reviews/002-authoring-document-workspace.md](../reviews/002-authoring-document-workspace.md)。next: merge（在 011 之后按序线性合入并归档）。
