@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-002
-status: in_progress
+status: executing
 feature_name: authoring-document-workspace
 author: [codex]
 created_at: 2026-12-04
-updated_at: 2026-12-10
+updated_at: 2026-12-23
 plan_revision: 2
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: []
 affects: [auto-pub]
@@ -28,7 +28,7 @@ affects: [auto-pub]
 ## 工作项
 
 - [x] T-01 建立新建、打开、保存、另存、关闭的文件状态。保存使用原子替换，检查打开/上次保存时的文件版本，处理外部修改与写入失败。
-- [ ] T-02 （部分完成，待 AutoDown 专用语法高亮）接入 AutoUI 文本编辑、IME 提交、撤销/重做、查找、行号、AutoDown 高亮和选区显示。建立章节大纲，复用 AutoDown 解析的真实标题及范围；首版至少能从大纲定位到源稿。
+- [x] T-02 接入 AutoUI 文本编辑、IME 提交、撤销/重做、查找、行号、AutoDown 专用语法高亮（`source.autodown`）和选区显示。建立章节大纲，复用 AutoDown 解析的真实标题及范围；首版至少能从大纲定位到源稿。
 - [x] T-03 按设计建议采用可选的 `<稿名>.autopub.json` 保存方案，记录 schema 版本、当前选中方案、方案名称、模板 ID/版本和显式参数。默认提供学术论文和单栏报告。分开显示正文与方案的保存错误，损坏或不兼容的配置保持原文件并给可定位的提示。
 - [x] T-04 将恢复草稿存入应用数据目录，区分草稿版本和已保存版本。外部冲突/恢复提供明确选择，取消保持当前编辑内容。
 - [x] T-05 交付结构化编辑快照、已提交编辑事件和选区跳转。另存后按新路径解析相对资源，向 003/004 发出文件身份及根目录的变更。
@@ -45,4 +45,8 @@ affects: [auto-pub]
 
 如果现有 AutoUI 编辑控件有可复现缺口，明确交给 AutoUI 的接口、版本和测试，保留文档状态与测试的独立交付。
 
-E-01～E-05 的文件与状态部分已通过。T-02 的界面接线和大纲定位有 004 原生证据。E-01 的 IME 事件回归通过，微软拼音移出支持范围。T-02 的 AutoDown 专用语法高亮仍待交付。 [002 结果](evidence/002-results.md) · [PLAN-166 消费验收](evidence/ime-undo-166.md)
+E-01～E-05 的文件与状态部分已通过。T-02 的界面接线和大纲定位有 004 原生证据。E-01 的 IME 事件回归通过，微软拼音移出支持范围。T-02 的 AutoDown 专用语法高亮已交付并复验（见下文复审记录）。 [002 结果](evidence/002-results.md) · [PLAN-166 消费验收](evidence/ime-undo-166.md)
+
+## 复审记录
+
+2026-12-23 · stage: work · PLAN-002 r2 · T-02 尾项完成，`current_step: 5/5`，execution_done，进入正式复审。AutoDown 语法在 AutoUI `e22e054fd5b5f3d03c009263013f635e0e094db5` 交付（`code_editor::core::highlight::tests` 6/6 pass），AutoPub 代码接入提交 `6c743b6e7770dc28161b4135a3e3d88bd6a13aa4`（本段所在的计划/证据提交只改文档与勾选，不改源码），新增单测 `app::tests::source_lang_uses_autodown_grammar` 墙钟 0.7215s（<10s），bin 单测 26/26、workspace 5/5、editor_ime 4/4 通过，原生 `source-syntax` 回放与截图通过（截图见 [002 结果](../plans/evidence/002-results.md)）。E-01～E-05 验收条件原文未改，原验收证据继续有效。微软拼音仍按既有裁定移出支持范围。

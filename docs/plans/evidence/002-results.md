@@ -36,3 +36,16 @@ test result: ok.  5 passed; 0 failed   (--test workspace)
 | E-01「以 IME 写入」 | 2026-12-10 以 IME 事件回归通过。撤销和重做各对应一次提交；原生的大纲定位、保存和重开保留 004 的证据。  [消费验收](ime-undo-166.md) |
 | T-04 冲突/恢复的对话框 | 状态机与数据已验证；对话框界面在 004 |
 | 125%/150% DPI 与输入法范围 | 两档 DPI 已于 2026-12-05 在 001 探针与 004 主流程实测通过。微软拼音移出支持范围，其他具体输入法实测结果仍待提供。 |
+
+## AutoDown 专用语法高亮收口（2026-12-23，T-02 尾项）
+
+- 上游实现：AutoUI `crates/auto-ui-runtime/src/ui/code_editor/core/highlight.rs` 新增 `AUTODOWN_SYNTAX_YAML`（`name: AutoDown`、`file_extensions: [ad]`、`scope: source.autodown`），注册进 `build_syntax_system()` 并把 `"autodown" | "ad"` 映射到 `"ad"`。覆盖行首标题前缀、frontmatter 键、`$callout(...)` 等指令、`{fg=… bg=…}` 调色板限定符与 `==…==` 高亮、`$…$` 公式、`(@key)` 引文、`[^label]` 脚注、`[[双链]]`、`^anchor` 块锚点及列表/引用/行内代码/粗体标记。scope 选用 AutoUI `CodeEditorTheme::syntax_theme` 已映射的 token 家族（`constant`、`string`、`variable`、`keyword`、`support.function`、`punctuation`）。
+- AutoUI 落地：`master` 提交 `e22e054fd5b5f3d03c009263013f635e0e094db5`（自 `b16a0d818` 起线性分支 `codex/autopub-002-syntax` 经 `--ff-only` 合入）。上游新增单测 `autodown_syntax_distinguishes_palette_math_and_anchor` 验证 AutoDown 下锚点、调色板、公式、指令、脚注着色与原文拼接还原，并以 Markdown 对照验证锚点与调色板在 Markdown 下不着色。`code_editor::core::highlight::tests` 模块 **6/6 pass**：预编译 49.51s（cargo 报告），发现 0.1743s，逐案独立进程 `--exact` 总墙钟 5.5511s，最大单案 1.154s（<10s 门）。
+- 保留的上游失败迭代：首次仅加语法时 scope 用了主题未映射的 `entity.name.label`/`markup.highlight`/`entity.other.attribute-name`，测试失败并打印分段确认调色板与 `^sec-end` 返回基础色 `None`；随后锚点正则经多层转义误写成行首 `^` 锚点，测试持续失败直至改为 YAML 字面量 `\x5e`（正则十六进制转义）才通过。早期提交 `4a191a275`、`dfc391b0c` 等的失败复跑 JSON 保留在计划暂存区。
+- AutoPub 接入与实测（分支 `codex/pub-002-source-syntax`，验证时代码提交 `6c743b6e7770dc28161b4135a3e3d88bd6a13aa4`，profile `dev/test`，测试体无 Cargo 编译）：
+  - `app_view.rs` 源码编辑器由 `.lang("markdown")` 改为 `.lang(SOURCE_EDITOR_LANG)`（`SOURCE_EDITOR_LANG = "autodown"`，定义于 `app.rs`）。选区与页面块双向高亮沿用 008 已验的 `code_editor_set_range_highlight` 与双模式范围约束。
+  - 预编译 `cargo test --no-run --offline --locked -j 4 --bin auto-pub --test workspace --test editor_ime` 准备 44.8191s（非 test dev `cargo build --bin auto-pub` 准备 18.8577s）。预编译后直接运行测试二进制 `--test-threads=1`：bin 单测 26/26 通过（发现见 `002-verification.json`，运行 1.378s），`workspace` 5/5（发现 0.0715s、运行 0.4327s，覆盖 E-01～E-05 文件/冲突/恢复），`editor_ime` 4/4（发现 0.1524s、运行 0.6705s，覆盖 IME 合成/提交/撤销/重做）。
+  - 新增单测 `app::tests::source_lang_uses_autodown_grammar`：独立进程 `--exact` 含启动清理墙钟 **0.7215s <10s 门**（断言 `SOURCE_EDITOR_LANG` 的分段拼接还原原文且锚点、调色板着色，Markdown 对照不着色）。本次仅新增这 1 个日常单测。
+  - 原生 AGE 窗口回放 `--auto --stage source-syntax --out <新目录>`：墙钟 9.5587s，退出码 0，`source.syntax` 事件 `lang=autodown`、`coloredRuns=4`、`pass=true`，`age.shutdown.releasedTargets=0`。原生截图目视核对块锚点为橙黄色、`$Delta t…$` 为绿色、frontmatter/标题标点与正文区分清晰；截图时首轮排版仍在后台 Running（阶段不等 PDF 排版即退出），右侧预览显示等待排版属预期。
+
+![源码模式 AutoDown 专用语法高亮原生截图](002/source-syntax-autodown.png)
