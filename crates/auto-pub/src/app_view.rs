@@ -413,8 +413,7 @@ impl App {
             } else {
                 View::code_editor(EDITOR_KEY)
                     .value(self.editor_text.clone())
-                    // AutoDown 没有专门的语法，先用 Markdown 的着色近似。
-                    .lang("markdown")
+                    .lang(SOURCE_EDITOR_LANG)
                     .search(self.query.clone())
                     .line_numbers(true)
                     .font_size(13.0)

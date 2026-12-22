@@ -206,8 +206,35 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "notes" => stage_notes(&ctx),
         "page-window" => stage_page_window(&ctx),
         "long-manuscript" => long_manuscript::run(&ctx),
+        "source-syntax" => stage_source_syntax(&ctx),
         _ => stage_main(&ctx),
     }
+}
+
+fn stage_source_syntax(ctx: &Ctx) {
+    use auto_ui_runtime::ui::code_editor::core::highlight::highlight_segments;
+    let path = ctx.out.join("source-syntax.ad");
+    if path.exists() || std::fs::copy(sample_dir().join("paper.ad"), &path).is_err() {
+        return ctx.abort("source-syntax fixture copy");
+    }
+    ctx.command(Cmd::Open(path.clone()));
+    if !wait(&ctx.shared, |s| s.editor_text.contains("sec-intro") && s.state["visual"].is_object(), 10_000) {
+        if !wait(&ctx.shared, |s| s.editor_text.contains("sec-intro"), 10_000) { return ctx.abort("source-syntax open"); }
+    }
+    if get(&ctx.shared, |s| s.state["visual"].is_object()) {
+        ctx.command(Cmd::SwitchEditor);
+    }
+    if !wait(&ctx.shared, |s| s.state["visual"].is_null(), 3000) { return ctx.abort("source-syntax switch"); }
+    std::thread::sleep(Duration::from_millis(900));
+    let sample = "引言 Introduction ^sec-intro $Delta t$ ==字=={fg=red}";
+    let segs = highlight_segments(SOURCE_EDITOR_LANG, sample, false, "indigo");
+    let colored_token = |needle: &str| segs.iter().any(|(s, c)| s.contains(needle) && c.is_some());
+    let colored = segs.iter().filter(|(_, c)| c.is_some()).count();
+    ctx.shot("source-syntax.png");
+    let pass = colored >= 3 && colored_token("sec-intro") && colored_token("fg=red") && colored_token("Delta t")
+        && ctx.out.join("source-syntax.png").exists();
+    ctx.log("source.syntax", json!({ "lang": SOURCE_EDITOR_LANG, "coloredRuns": colored, "pass": pass }));
+    ctx.command(Cmd::Exit);
 }
 
 fn sample_dir() -> PathBuf {

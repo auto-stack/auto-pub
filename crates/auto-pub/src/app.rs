@@ -37,6 +37,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}};
 use std::time::{Duration, Instant};
 
 pub const EDITOR_KEY: &str = "autopub-editor";
+pub(crate) const SOURCE_EDITOR_LANG: &str = "autodown";
 const EXPORT_CANCEL: &str = "autopub-export-cancel";
 const EXPORT_SAVE: &str = "autopub-export-save";
 const PAGE_GAP: f32 = 24.0;
@@ -2388,5 +2389,18 @@ mod tests {
             }
         );
         assert!(parse_launch_mode(&["auto-pub".into(), "--backend".into(), "unknown".into()], None, true).is_err());
+    }
+
+    #[test]
+    fn source_lang_uses_autodown_grammar() {
+        use auto_ui_runtime::ui::code_editor::core::highlight::highlight_segments;
+        let sample = "标题 ^sec-a 与 $x_1$ 及 ==文字=={fg=red} 完";
+        let segs = highlight_segments(SOURCE_EDITOR_LANG, sample, false, "indigo");
+        assert_eq!(segs.iter().map(|(s, _)| s.as_str()).collect::<String>(), sample);
+        assert!(segs.iter().find(|(s, _)| s.contains("sec-a")).is_some_and(|(_, c)| c.is_some()));
+        assert!(segs.iter().find(|(s, _)| s.contains("fg=red")).is_some_and(|(_, c)| c.is_some()));
+        let md = highlight_segments("markdown", sample, false, "indigo");
+        assert!(md.iter().find(|(s, _)| s.contains("sec-a")).is_none_or(|(_, c)| c.is_none()));
+        assert!(md.iter().find(|(s, _)| s.contains("fg=red")).is_none_or(|(_, c)| c.is_none()));
     }
 }
