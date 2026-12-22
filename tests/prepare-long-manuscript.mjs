@@ -19,6 +19,9 @@ const parts = [
   [ROOT, 'e794197bf4c642f6a174051cd7d6080ace1ca702', '工作区验证'],
   [ROOT, 'c0a42f8e2884fca3b624dc08fddfee34c76ff4f4', '可视化写作验证'],
   [ROOT, '602c649491f3a6336a9968b2afd3d597c0777907', '色彩与块工具验证'],
+  [down, 'aa79356a1b9d6dcbc1b5f29575fff0f45616ef70', '引擎统一文档设计'],
+  [down, '88df81d6548e74a0bb89bcfb6c422cd086f5738b', '引擎架构说明'],
+  [down, '36f1d3ac802770ec444861bdbae0b9e6ce3f64f1', '出版规范'],
 ];
 const unique = new Set();
 const blocks = [];

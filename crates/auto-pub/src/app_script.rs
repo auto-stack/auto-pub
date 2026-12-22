@@ -6,6 +6,8 @@
 
 use super::*;
 
+mod long_manuscript;
+
 /// 工作台几何（逻辑像素），取自界面在 `poll` 里登记的栏宽。
 fn geometry(shared: &Arc<Mutex<Shared>>) -> (f32, f32, f32) {
     get(shared, |s| s.geometry.map(|(_, nav, editor, preview_x, _)| (nav, editor, preview_x))).unwrap_or((0.0, 470.0, 470.0))
@@ -203,6 +205,7 @@ pub fn run(shared: Arc<Mutex<Shared>>, commands: Arc<Mutex<Vec<Cmd>>>, evidence:
         "web" => stage_web(&ctx),
         "notes" => stage_notes(&ctx),
         "page-window" => stage_page_window(&ctx),
+        "long-manuscript" => long_manuscript::run(&ctx),
         _ => stage_main(&ctx),
     }
 }

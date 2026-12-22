@@ -53,6 +53,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 // Opt-in only for the embedded visual replay. Match the submitted revision
 // before capturing so an older frame cannot serve as typing evidence.
 pub(super) static VISUAL_CAPTURE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+pub(super) static LONG_FRAME_EVIDENCE: AtomicBool = AtomicBool::new(false);
 pub(super) static PAGE_CAPTURE: AtomicU64 = AtomicU64::new(0);
 static VISUAL_REV: AtomicU64 = AtomicU64::new(u64::MAX);
 static DIALOG_TX: std::sync::OnceLock<Mutex<Option<mpsc::Sender<DialogRequest>>>> =
@@ -922,8 +923,8 @@ impl HostRunner {
             let wanted = VISUAL_REV.load(Ordering::Relaxed);
             wanted != 0 && wanted <= revision
         });
-        let should_capture = visual.is_some() || !live.first_frame_logged
-            || (!live.first_image_frame_logged && image_ops >= 2)
+        let should_capture = LONG_FRAME_EVIDENCE.load(Ordering::Relaxed) || visual.is_some()
+            || !live.first_frame_logged || (!live.first_image_frame_logged && image_ops >= 2)
             || (image_ops != live.last_recorded_image_ops && image_ops >= 2);
         if should_capture {
             live.first_frame_logged = true;
