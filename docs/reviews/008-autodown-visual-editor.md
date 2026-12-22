@@ -4,7 +4,7 @@
 
 ## 审查基线
 
-- [计划](../plans/008-autodown-visual-editor.md)原始对象 `7718b26f8be5bc1c9bc7367a85ea0a77c72f441e`。执行只变更状态、任务勾选和 §9 回执。AutoPub `codex/pub-008-autodown-visual-editor` 由 `5db804e90e1055eb9a51e614c2d1d66271a819fc` 开始，reviewed_commit 为 `355026599a279cbfcb5fe129e56633b98446c31d`。
+- [计划](../plans/archived/008-autodown-visual-editor.md)原始对象 `7718b26f8be5bc1c9bc7367a85ea0a77c72f441e`。执行只变更状态、任务勾选和 §9 回执。AutoPub `codex/pub-008-autodown-visual-editor` 由 `5db804e90e1055eb9a51e614c2d1d66271a819fc` 开始，reviewed_commit 为 `355026599a279cbfcb5fe129e56633b98446c31d`。
 - `C:/Users/zhaop/.codex/worktrees/pub-008/` 下 auto-pub 与 auto-ui 两棵工作树均干净。AutoUI `codex/pub-008-native-selection` 从 7eaa00c2 到 `6f36112bab3adf7a1cac39f892dfc4eec84ff4d4`。diff 限于 autodown_editor/core.rs。水平 Shift 移动建立缓冲区选区，接口按 UTF-8 边界校验位置，叶序独立于缓冲区编号。定位清理拖拽和多击状态，不触发合成点击。未修改 AutoDown 或 AutoLang。上游版本和 ACE 工具见[实测证据](../plans/evidence/008-results.md)。
 
 ## 结论与反例

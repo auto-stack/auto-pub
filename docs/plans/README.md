@@ -18,16 +18,16 @@
 
 | 计划 | 首个可执行任务 | 前置 |
 | --- | --- | --- |
-| [008 AutoDown 可视化编辑与源码切换](008-autodown-visual-editor.md) | Windows AGE 默认可视化，保留源码入口。[验证范围](evidence/008-results.md) | AutoUI 原生选区接口 |
-| [009 正文彩色高亮与块编辑工具](009-color-and-block-tools.md) | [验证字色、底色、常用块和 PDF 输出](evidence/009-results.md)。 | 008、AutoDown 089 |
-| [010 HTML 博客模板、预览与离线导出](010-html-blog-export.md) | [三套模板、宽窄预览、离线包与失败回滚](evidence/010-results.md) | 使用 AutoDown 静态正文渲染器，独立于 PDF |
+| [008 AutoDown 可视化编辑与源码切换](archived/008-autodown-visual-editor.md) | 默认 AutoDown 可视化写作、双模式切换与双向定位（[交付报告](../reports/008-autodown-visual-editor.md)）。 | 已交付归档（Windows AGE） |
+| [009 正文彩色高亮与块编辑工具](archived/009-color-and-block-tools.md) | 选区配色、独立清除、撤销与 PDF/网页配色映射（[交付报告](../reports/009-color-and-block-tools.md)）。 | 已交付归档（依赖 AutoDown 089、AutoUI 配色） |
+| [010 HTML 博客模板、预览与离线导出](archived/010-html-blog-export.md) | 三套模板、宽窄预览与离线包交付回滚（[交付报告](../reports/010-html-blog-export.md)）。 | 已交付归档（含 009 色样浏览器联验） |
 | [011 长稿排版复验与原生按需取页](011-long-document-preview.md) | 分离中间稿执行预算和长稿输入问题。 | 可独立启动，衔接 003、004 |
-| [012 本地笔记、私人高亮与稿件批注](012-anchored-notes.md) | [重复句定位、离线恢复、PDF 与网页隔离](evidence/012-results.md) | 008 |
+| [012 本地笔记、私人高亮与稿件批注](archived/012-anchored-notes.md) | 离线批注、锚点重连与导出隔离（[交付报告](../reports/012-anchored-notes.md)）。 | 已交付归档 |
 
 ## 跨仓依赖与平台记录
 
 001～012 是 AutoPub 仓库内编号。上游缺口以复现证据交给对应仓库取号。
 
-上游缺口已取号，G-01 为 AutoUI PLAN-167，G-02 为 AutoUI PLAN-166，G-03 为 AutoDown PLAN-088，G-04 为 AutoUI PLAN-168；006 另记 G-05（ACE 50M 指令步数上限）与 G-06（ACE `env.get` 32K 缓冲区上限）待取号。[缺口与观察证据](evidence/upstream-gaps.md)
+上游缺口已取号，G-01 为 AutoUI PLAN-167，G-02 为 AutoUI PLAN-166，G-03 为 AutoDown PLAN-088，G-04 为 AutoUI PLAN-168；G-05（步数预算）与 G-06（环境变量输入上限）已由 AutoDown PLAN-090 修复（标准输入 `ace_entry.at` 与宿主局部 800M 步/64 MiB 槽预算）[缺口与观察证据](evidence/upstream-gaps.md)
 
 001、004 主流程的 125%/150% DPI 已补测。G-02 已通过编辑器事件回归。微软拼音移出支持范围。WSL 上的 Linux 验证见 005 结果第 12 节，真实 Linux 桌面启动仍待验证。 [PLAN-166 消费验收](evidence/ime-undo-166.md) · [005 结果](evidence/005-results.md)

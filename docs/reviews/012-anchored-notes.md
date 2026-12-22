@@ -1,6 +1,6 @@
 # PLAN-012 r1 · 本机笔记复审
 
-2026-12-13 · review_scope: final · verdict: pass。由实施会话 Codex 冻结后复验，未指定独立评审人。[计划](../plans/012-anchored-notes.md)原文对象 f1bbea2225aa99cb1f6f6d1de8cddd9fa45d8c65。执行状态和 §9 由主检出维护。
+2026-12-13 · review_scope: final · verdict: pass。由实施会话 Codex 冻结后复验，未指定独立评审人。[计划](../plans/archived/012-anchored-notes.md)原文对象 f1bbea2225aa99cb1f6f6d1de8cddd9fa45d8c65。执行状态和 §9 由主检出维护。
 
 工作树 `C:/Users/zhaop/.codex/worktrees/pub-012/auto-pub`，分支 codex/pub-012-anchored-notes，基线 d975c7ca88861f2a9fdd45d99d4f63e4afb501f1，reviewed_commit 3eb94074154d06b8478a2a9c87b7e168ba37cbf7，产品实现截至 0fc63d5。复核前后树干净，AutoUI f70c5c05、AutoDown e26c895 不变。代码和样稿 12 个文件与实际验证输入散列一致，含差异检查 0.1870915 秒。
 
