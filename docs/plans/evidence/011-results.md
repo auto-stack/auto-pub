@@ -114,3 +114,55 @@ try {
 - 原生测量驱动：新增 `--auto --stage long-manuscript`（环境变量 `AUTOPUB_LONG_FILE` 指定输入，避免 `App` 对 `--file` 自动二次打开）与编排脚本 `tests/long-manuscript-native.mjs`（显式 release 验收道，不属于日常新增单测；每次运行全新目录与全新进程，计时均用 `Instant` 包住真实状态/事件观测，截图在计时区间外）。热改以新修订 `displayIsCurrent` + `settled` + `pages_loaded` 为完成条件，同时记录排版完成 `layoutMs` 与页图就绪 `ms`；内容硬断言由真实导出 PDF 文本包含全部 `after` 且不含 `before`、文件 SHA-256 等于会话预览 `pdfHash` 承担。基线 `f855753` 编译同一 `long_manuscript.rs` 与同一 `age_host` 光学开关代码（`LONG_FRAME_EVIDENCE` 默认 `false`，仅本阶段置 `true`；开关关闭时所有其他阶段保持原有 `age.frame` 发射条件），基线生产代码（`app.rs`/`preview.rs`/`app_view.rs`）保持 `f855753` 不变。跨工作树共享 Cargo target 时曾观察到 mtime 旧指纹误判 Fresh，后续所有切换工作树的构建均先 `cargo clean -p auto-pub` 并核验二进制含 `AUTOPUB_LONG_FILE` 字节。
 - 开发版冒烟保留的失败与修复（驱动层问题，非模板失败）：首轮冒烟 `smoke-dev-01` 因旧 `age.frame` 仅在 `imageOps` 计数变化时记录而页图全在 `AgeScene`（首帧 `imageOps=0`）导致首屏帧等待超时；`smoke-dev-03` 三处热改均实际排版成功（05:24:28、05:26:48、05:29:27，状态均 Success，41 页），但用“最近前序标题所在页 tag 必须变化”近似定位标记页导致第 3 处等待条件 360s 超时主动中止（该轮 `releasedTargets=0`、`releaseError=null`、退出码 0）。改为精确就绪条件与 PDF 全文标记核对后，**`smoke-dev-05`（dev 配置增量构建）完整通过**：`driver-record.ok=true`、`result.pass=true`、41 页、首屏原生帧 142,765.3ms、首轮排版 142,266.4ms、首图入模型 142,520.7ms、三处热改就绪 138,228.9 / 160,998.8 / 146,950.1ms（排版就绪 138,014.8 / 160,908.0 / 146,652.4ms）、恢复 142,346.3ms、跳页中/末 3,885.4 / 4,656.6ms（均含机器外部负载），`cacheBounded=true`、`restoreOk=true`、两次 PDF 导出散列与预览一致且标记文本正确，进程退出码 0、`age.shutdown.releasedTargets=0`、`releaseError=null`、旁车 PID 退出后查询无残余进程/子进程，峰值 app 工作集 1,004,204 KiB、含旁车子进程树 1,126,356 KiB（278 次采样）（逐轮精确值与三轮正式 release 结果见后文 V-03 验收节）。
 - 交叉原生回放（同一 opt-in 光学开关构建的 dev 二进制，逐阶段全新目录）：V-02 `page-window` 一次批量构建后冷启动 2.6s 超时失败一次（未出 `window.result`），独立重跑通过（墙钟 5.5795s，`pass=true`，首屏缓存 `[15]`，末页缓存 `[29,30]`，`releasedTargets=0`）；008 `visual` 6.069s `pass=true`；009 `palette` 5.424s `pass=true`；010 `web` 4.109s `pass=true`；012 `notes` 4.696s `pass=true`。所有通过轮均退出码 0、`age.shutdown` 释放正常且无 `script.abort`。原始输出保留于 `D:/autostack/plan-artifacts/plan-011/` 的对应目录。
+
+## V-03 原生真实长稿三轮配对验收（2026-12-23）
+
+### 实稿、工具与固定身份
+
+- 真实独立选编稿由扩充后的 `node tests/prepare-long-manuscript.mjs <新目录>` 生成：11 个互不相同的固定历史 git blob（原 8 个加 AutoDown 引擎设计、引擎架构与出版规范 3 个），无正文重复复制，非 `longSample` 压力稿。`reader.ad` 源 UTF-16 84949 / UTF-8 162280，SHA-256 `a740320b9ccea69db25751324ec65d5fc962fa29666f134f0d61d59a5e091030`；academic 模板 wire UTF-16 117073 / UTF-8 194558，SHA-256 `2dda76abcc7f9d5e3b552a773ceaa4a8505b244acae0da93bbf20067ca25cb15`（wire UTF-16 长度超过 32,768 上限约 3.6 倍，覆盖 G-06 输入通道修复）。
+- 三个唯一编辑点（清单 `edits` 校验源中各出现且仅出现一次、`after` 初始不存在且在 wire 中）：首段校读记录 → 首段复核记录（UTF-8 字节 224）；中段校读记录 → 中段复核记录（UTF-8 字节 88861）；末段校读记录 → 末段复核记录（UTF-8 字节 162258）。
+- 候选三轮实测页数：`[41, 41, 41]`（均在 30–50 页区间）；`engine=ace`，原生后台为 `age`，`visualAtOpen=true`（默认 AutoDown 可视化工作区）。AutoMan dev `auto.exe` SHA-256 `fadea01a717b2863773e6749d6b1c3258116e8708668f3223f2d97e5eb2478cb`（AutoMan `fab61ef` + AutoLang master `e8fbe95a9` 重建），旁车 `tools/session-host.mjs` SHA-256 `fdcbc7c70af135d432f753e4ee91c3289601f6869877bb2ca3600f8c28c4bb34`（两侧共用同一旁车脚本绝对路径与同一 `AUTOPUB_AUTODOWN`）。
+- 候选 `auto-pub.exe` SHA-256 `1f20232216604f17493b1295c185b0475b4b78d24cec0806b4dfe88b0bf320d8`；基线 `auto-pub.exe` SHA-256 `c983fe1b8d932426774b866fa307c066dc72ef046435b84a8a39b0e39a4b8f7b`（两个隔离 target 目录独立构建，散列不同，杜绝跨工作树共享 release 产物；构建时曾发现共享 target 下跨工作树 mtime 导致候选 Fresh 复用基线二进制，已废弃该次产物并改独立目录重编，且验收脚本对基线要求 `pageWindow` 为 null、对候选要求 `cacheBounded=true`，从运行时行为反向证明两侧各自身份）。 隔离 target 目录构建耗时：基线 894.4969s（`D:\autostack\plan-artifacts\plan-011\rt-baseline`，HEAD `f855753208efb69fb7595b60fd56bbc16ceb21ba`，候选构建时 `git status --porcelain` 为空），候选 1135.4679s（`D:\autostack\plan-artifacts\plan-011\rt-candidate`，HEAD `a8ee54336a98a8d42922e5fb6d7e3c6a1a3cabef`）。基线生产代码为 `f855753`（008–012 已复审代码，011 按需取页优化之前）；基线与候选编译同一 `long_manuscript.rs` 测量阶段（仅挂在各自 `app_script.rs`），同一 `Cargo.lock` 与同一上游依赖，基线 `age_host.rs` 仅同步了每次实际呈现新内容帧记录 `age.frame` 的纯观测补丁（两侧逐字相同）。两份二进制均为显式 release 验收构建（011 §6 指定 release `auto-pub.exe` 原生门，区别于日常 dev/test 回归），随后复制到独立路径运行，不在测试运行体内编译。
+
+### 预算公式与三轮配对结果
+
+预算沿用本文件前文 `## 预定测试预算`（测量前已约定）：首屏原生可见页帧与三处热改中位数 ≤ 基线 1.10 倍，稳定后跳页 ≤ 基线 + 1s，前台进程峰值内存 ≤ 基线 1.10 倍；候选稳定缓存 ⊆ 可见页左右各一页（导出弹窗开启另允首页）；关窗后无残余旁车子进程或 GPU 靶标泄漏；PDF 导出散列等于同会话预览 `pdfHash`。
+
+公式口径（与 `verdict.json` 的 `formulas` 字段一致）：
+- `firstFrame`: median(firstNativeFrameMs) <= 1.10 * baseline
+- `hotEdit`: median(3 per-site medians of 3 rounds) <= 1.10 * baseline (hotMedianOfAll9 also recorded and checked)
+- `jump`: median(jumpMid.ms, jumpLast.ms across rounds) <= baseline + 1000ms
+- `memory`: median(per-round appPeakKiB) <= 1.10 * baseline appPeakKiB median
+- `cache`: candidate cached/wanted subset of visible +/- 1 page at stable points; candidate only
+
+| 指标 | 基线中位数（三轮） | 候选中位数（三轮） | 比值/差值 | 预算判定 |
+| --- | --- | --- | --- | --- |
+| 首屏原生可见页帧 firstNativeFrameMs | 138546.0 | 141347.5 | ×1.020 | PASS（≤1.10×） |
+| 三处热改中位数 hotMedianOfSiteMedians（各位中位数 142308.7, 137406.5, 144956.9） | 144273.8 | 142308.7 | ×0.986 | PASS（≤1.10×；另记录 9 值中位数 142308.7 vs 144273.8，check=PASS） |
+| 跳页 jumpMid/jumpLast 合并中位数 | 44635.0（中 43649.0 / 末 46894.4） | 849.0（中 859.3 / 末 838.8） | +-43786.0ms | PASS（≤基线+1000ms） |
+| 前台进程峰值工作集 appPeakKiB（KiB） | 1326608.0 | 997492.0 | ×0.752 | PASS（≤1.10×；含旁车进程树中位数 KiB：基线 1425720.0 / 候选 1101184.0） |
+
+### 逐轮原始记录
+
+| 轮次 | 侧 | 页数 | 首轮排版就绪 ms | 首张页图入模型 ms | 首屏原生帧 ms | 三处热改就绪 ms | 三处热改排版 ms | 恢复 ms | 中/末跳页 ms | 缩放放大/恢复 ms | 峰值 app KiB | 缓存 wanted/cached | 编辑/恢复 PDF 散列一致 | 总墙钟 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | baseline | 41 | 153099.6 | 153240.8 | 153275.0 | 138054.4/137904.2/141711.9 | 136428.6/137869.3/140103.1 | 136412.7 | 44600.7/46894.4 | 700.4/567.4 | 1372936 | （基线无 pageWindow 字段，全量取页） | True | 820682 |
+| 2 | baseline | 41 | 127765.8 | 127927.1 | 127991.4 | 153592.7/151977.3/144273.8 | 151629.3/150149.0/142884.6 | 141302.0 | 40548.1/44669.4 | 906.3/480.3 | 1276488 | （基线无 pageWindow 字段，全量取页） | True | 825405 |
+| 3 | baseline | 41 | 138313.4 | 138443.9 | 138546.0 | 150780.9/143002.5/162929.8 | 149254.5/141030.9/161053.2 | 154103.9 | 43649.0/47281.1 | 823.1/481.4 | 1326608 | （基线无 pageWindow 字段，全量取页） | True | 863705 |
+| 1 | candidate | 41 | 147878.5 | 147989.1 | 148118.3 | 142471.8/137406.5/127756.5 | 142339.4/137271.7/127597.1 | 134160.4 | 859.3/838.8 | 127.1/227.0 | 997492 | [1, 2]/[1, 2] | True | 712913 |
+| 2 | candidate | 41 | 138898.7 | 139029.1 | 139139.8 | 142308.7/146598.6/145979.4 | 142140.2/146462.9/145850.8 | 147136.4 | 773.4/793.3 | 101.3/243.5 | 965388 | [1, 2]/[1, 2] | True | 744281 |
+| 3 | candidate | 41 | 141165.1 | 141313.1 | 141347.5 | 139899.4/135768.2/144956.9 | 139796.0/135699.0/144791.5 | 148368.4 | 940.8/1029.8 | 216.8/283.7 | 998172 | [1, 2]/[1, 2] | True | 733800 |
+
+### 内容、身份与释放核对
+
+- 三轮每轮独立新目录与新进程打开未修改磁盘副本；未保存热改过程中磁盘源 SHA-256 保持原值，热改后 `editor_text` 含三处 `after` 文本。每轮修改后及恢复后各导出一次 PDF：导出文件回读 SHA-256 均等于写入事件 `sha256` 与当前显示修订的会话预览 `pdfHash`，且与 PDF 页数、提取文本中的三处标记一致（候选 `candidatePdfIdentity=True`，内容应用 `candidateContentApplied=True`）。
+- 候选缓存有界 `candidateCacheBounded=True`；所有进程退出码 0，`age.shutdown` 均 `releasedTargets=0`、`releaseError=null`，退出后按 PID 查询旁车进程与残留子进程均为 0。候选默认工作区为可视化编辑（`visualAtOpen`）；可视化真实按键编辑、撤销重做、斜杠块命令与 PDF/HTML 输出的跨计划复跑见下节交叉验证记录。
+
+## V-01 三档压力稿与交叉原生回归补充（2026-12-23）
+
+- **V-01 `tests/perf.mjs` 三档（dev 会话旁车道，脚本写报告不在单测内）**：正常退出码 0、墙钟 409.433s；4/5/34 页三档全 `success`、`engine=ace`、`autoSha256=fadea01a…`、`pdfPages==pages`、`released=true`。open/排版就绪 ms：paper 13934.4、middle 18786.8、long 113310.4；34 页热改 ms = 95765.8/93886.6。注入 `--fail=long-30page` 退出码 1（预期非零）、墙钟 79.426s：long `status=error`、`failure=injected`、0 次排版尝试，paper 与 middle 均 `success` 且 `released=true`。
+- **上游传输与预算 V-01 契约**：AutoDown `long-manuscripts.test.mjs` 在整合后 AutoDown master 与重建 AutoMan 上 9/9 pass，最大单例 5,699.3536ms（<10s），套件 23.081s，进程墙钟 23.160s
+- **早期 012 同基线会话回归（复用记录）**：`session.test.mjs` 8/8 于合并 008–012 时实测通过（墙钟 136.4351s，绑定同一 AutoMan 二进制）；011 最终 main 统一回归另在合并后归档前复跑并记入交付报告。
+- **交叉原生回放（dev 候选构建，阶段全新目录）**：`page-window` 5.5795s（缓存 [15] 与 [29,30]）、`visual` 6.069s、`palette` 5.424s、`web` 4.109s、`notes` 4.696s 均 `pass=true`、退出码 0、`releasedTargets=0`（首次批量冷启动 page-window 2.6s 超时一次已如实保留）。
+
+总判定 `verdict.pass=True`，`checks={"allRoundsPassed": true, "firstNativeFrameWithin110": true, "hotEditSiteMedianWithin110": true, "hotEditAll9MedianWithin110": true, "jumpWithinBaselinePlus1s": true, "appPeakMemoryWithin110": true, "candidateCacheBounded": true, "candidatePdfIdentity": true, "candidateContentApplied": true, "candidatePages30to50": true, "candidateDefaultVisual": true}`。原始逐轮目录、PNG 截图、事件流与 JSON 在验收运行目录中；关键汇总与逐值已折叠进本节。perf 阶段外部机器负载记录在 `verdict.json` 各轮环境字段中。
