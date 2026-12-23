@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-003
-status: in_progress
+status: archived
 feature_name: publishing-session-and-presets
 author: [codex]
 created_at: 2026-12-04
-updated_at: 2026-12-04
+updated_at: 2026-12-23
 plan_revision: 1
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: []
 affects: [auto-pub]
@@ -14,11 +14,11 @@ affects: [auto-pub]
 
 # [PLAN-003] 排版会话接入与论文版式
 
-依据 [设计](../design.md) §2、§4–6，交付 AP-02 的排版证据，为 AP-03～05 提供页面、来源、诊断和导出契约。可和 001、002 并行启动。
+依据 [设计](../../design.md) §2、§4–6，交付 AP-02 的排版证据，为 AP-03～05 提供页面、来源、诊断和导出契约。可和 001、002 并行启动。
 
 ## 界面设计图
 
-[UI-02 版式方案对照](assets/多传感器融合论文版式对照.png) 左侧是方案与纸张、栏数、字号等参数，右侧展示同源稿的学术论文和单栏报告。P-01、P-05 验证两套方案确实生成不同布局，并区分倍率变化与版式参数变化。首版和 [005](archived/005-native-ui-design-alignment.md) 依次在一个预览窗中展示两套方案。并排同倍率对照和同源块同步定位属 [阶段 2](../roadmap.md)。
+[UI-02 版式方案对照](../assets/多传感器融合论文版式对照.png) 左侧是方案与纸张、栏数、字号等参数，右侧展示同源稿的学术论文和单栏报告。P-01、P-05 验证两套方案确实生成不同布局，并区分倍率变化与版式参数变化。首版和 [005](005-native-ui-design-alignment.md) 依次在一个预览窗中展示两套方案。并排同倍率对照和同源块同步定位属 [阶段 2](../../roadmap.md)。
 
 ## 目标与交付
 
@@ -31,7 +31,7 @@ affects: [auto-pub]
 - [x] T-01 建立可固定版本的开发启动方式和会话适配器。提供打开、提交完整快照、取状态、取页图与来源、取当前 PDF、关闭。记录实际工具版本、字体条件和缺依赖时的可诊断行为。
 - [x] T-02 接入方案与模板参数校验。对两种方案使用同一 `.ad`，执行真实 Auto 和 Typst 并记录页几何；先用已验 AutoVM 模板执行路径。复用现有可选布局入口的能力按路线推进。
 - [x] T-03 连接请求合并、取消与旧结果隔离。明确文档身份、方案身份、会话 ID 和 revision 的关联。另存或换文件后为新资源根建会话，旧会话收尾且结果失效。
-- [ ] T-04 输出页号、页内 pt 锚点、NodeId/OccurrenceId、正文与模板源范围、当前诊断、最后成功版本、PDF 与资源清单哈希。会话输出已有回归，原生应用端仍请求全部页图，按可见页和少量邻页获取页面待接入。
+- [x] T-04 输出页号、页内 pt 锚点、NodeId/OccurrenceId、正文与模板源范围、当前诊断、最后成功版本、PDF 与资源清单哈希。会话输出与 P-01～P-05 已有回归；原生工作区按可见页和前后各一邻页获取页面、未加载页保留几何尺寸并有界缓存已随 011 交付并验收。
 - [x] T-05 写真实会话契约回放，包含成功、失败、版本竞争和关闭回收。保留 4 页与约 30 页样稿的首轮性能与资源观测，交 004 做原生集成复验。
 
 ## 验收
@@ -46,6 +46,8 @@ affects: [auto-pub]
 
 仓库边界：AutoPub 持有客户端、状态映射与工具启动配置；AutoDown 持有解析、IR、模板、排版会话与 PDF 生成实现。
 
-执行结果见 [003 结果](evidence/003-results.md)：P-01～P-05 已通过真实会话契约回放与客户端单测。性能观测发现 Auto 模板求值随篇幅超线性增长（34 页样稿每次约 65～80 s），记为上游缺口 G-03；长文档的实时预览在上游修复前不成立。
+执行结果见 [003 结果](../evidence/003-results.md)：P-01～P-05 已通过真实会话契约回放与客户端单测。性能观测发现 Auto 模板求值随篇幅超线性增长（34 页样稿每次约 65～80 s），记为上游缺口 G-03；长文档的实时预览在上游修复前不成立。
 
-以上出版证据以旧 AutoVM 为基线。ACE 默认切换独立验收，003 继续跟踪按可见取页与长稿表现。 [PLAN-006 ACE 出版](archived/006-ace-publishing-runtime.md)
+以上出版证据以旧 AutoVM 为基线。ACE 默认切换独立验收，按可见取页与长稿表现已由 011 交付并回填证据（003 T-04 同步收口）。 [PLAN-006 ACE 出版](006-ace-publishing-runtime.md)
+
+2026-12-23 · stage: review/merge · PLAN-003 r1 · checkpoint: landed → archived。T-04 按可见页与少量邻页取页已由 011 交付并在最终 main 复验，T-01～T-05 全部完成，P-01～P-05 在最终 main `session.test.mjs` 复跑全过。见 [003 正式复审](../../reviews/003-publishing-session-and-presets.md) 与 [003 交付报告](../../reports/003-publishing-session-and-presets.md)。计划移入归档并置 `status: archived`，`current_step: 5/5`。

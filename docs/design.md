@@ -24,7 +24,7 @@
 
 | 作者任务 | 产品方向 | 边界与验收原则 |
 | --- | --- | --- |
-| 写论文和长篇作品 | 默认以 AutoDown 可视化编辑器写作，保留源码切换，逐步补足引用、图表公式、章节导航、版式对照和预检。 | 当前按块在源码和预览间定位。下一阶段用真实长稿检验内容完整性、响应和交付一致性。 |
+| 写论文和长篇作品 | 默认以 AutoDown 可视化编辑器写作，保留源码切换，逐步补足引用、图表公式、章节导航、版式对照和预检。 | 当前按块在源码和预览间定位；011 已在 41 页真实选编稿（三轮页数 `[41, 41, 41]`）验证按需取页、热改、恢复与导出，更长篇幅与更多图表示例继续按路线扩充。 |
 | 编写通用办公文档 | 保留源码入口，逐步提供语义可视化编辑，再探索直接在分页视图中编辑。 | 普通作者无需学习标记即可完成报告。三种入口对同一内容操作，切换、撤销和保存不丢结构。当前页图只用于预览和定位。 |
 | 制作演示 | 从同一作品选取结论和图表，允许独立排序、精简和添加讲解。 | 以静态演示验证选材与来源。自由画布、动画和演讲者模式待评估。 |
 | 与外部作者协作 | 按真实交换需求分别评估 DOCX 和 PPTX 导入、编辑、导出。 | 分对象核对正文、表格、公式和图形能否继续编辑，明确列出损失。PDF 或整页截图不能证明往返兼容。 |
@@ -93,11 +93,11 @@
 - **排版快照。** 每次请求携带正文、方案、模板与资源版本。UI 区分编辑版、排版请求版和已接受预览版，丢弃过期响应。展示、定位和导出以同一产物身份关联会话、方案和版本。块级映射使用源范围、NodeId、OccurrenceId、页号和页内 pt 坐标，转换时纳入实际滚动、倍率和 DPI。
 - **系统分工。** `auto-pub` 负责 AutoUI 界面、文件生命周期、方案、工作区和导出体验。 `auto-down` 负责文档语义、模板库、出版 IR、Typst 适配和可复用的无界面出版会话。AutoUI/AGE 提供原生控件、图像放置、输入和事件。ACE 提供脚本执行和可选延迟布局检查。
 - **接入方式。** Windows 默认使用 AGE 原生窗口路径（`crates/auto-pub/src/age_host.rs`：主线程运行基于 AutoUI `SurfaceRuntime` + `WindowTarget` 的 RenderQueue 宿主 `HostRunner`，后台线程运行 `App` 客户端泵并经命名管道双向传输帧与输入；也支持 `--age-host` / `--age-client` 显式双进程运行）。宿主声明能力 `age/static-scene/1`（客户端准入失败即报错退出，不静默回退）；宿主初始化接入 `auto-host-runtime`。Iced 保留为显式对照与回退入口（`--backend iced` 或 `AUTOPUB_BACKEND=iced`）。出版适配器复用 AutoDown 的 Node/Python/Typst 本地服务，`tools/session-host.mjs` 默认以 ACE 执行出版模板（优先选用 `auto-man/target/release/auto.exe` 或 `PLAN082_AUTO`），并通过 `engine` 参数或 `AUTOPUB_AUTO_ENGINE=legacy` 保留显式旧执行端对照路径。 [当前运行证据](plans/evidence/ime-undo-166.md)
-- **长文档。** 按可见范围和少量邻页请求页面，缓存按版本、页和分辨率有界管理；合并相邻编辑请求，取消或屏蔽过期任务。首轮记录 Windows 上 4 页样稿和 30 页文档的冷启动、首个可见页、热编辑和资源占用，再以实测设定门槛。
+- **长文档。** 原生工作区按可见范围及前后各一邻页请求页面，未加载页保留排版尺寸，页图缓存以 `(displayRevision, number)` 为键并随离开集合或换修订清理；就绪只等可见页（导出弹窗另保留首页）。011 已在 Windows AGE + ACE 的 41 页非重复真实选编稿上完成三轮交错配对验收：首屏原生可见帧中位数 141348ms、三处热改中位数 142309ms（均不高于未取页优化基线的 1.10 倍），跳页中位数 849ms，前台峰值工作集中位数约 974 MiB（≤基线 1.10 倍），稳定缓存有界、退出无残余旁车进程，预览与导出 PDF 散列一致。长稿模板求值本身的进一步优化仍由 AutoDown 088 跟踪。详见 [011 结果](plans/evidence/011-results.md)。
 
 ### ACE 与 AGE 迁移
 
-ACE 负责出版模板执行。`tools/session-host.mjs` 与原生 `PreviewModel` 显式持有 `engine` 和 `autoIdentity`（含可执行文件路径、版本与 SHA-256），并与 `display.manifest.autoEngine` / `autoVersion` 对齐；同一会话内禁止切换执行端，须关闭并重新打开以隔离旧会话缓存与产物。ACE 失败时报告当前修订的诊断并阻止导出，若有上次成功页则保留其原有版本与身份。`paper.ad` 双栏／单栏已通过 IR、Typst、来源、故障隔离及原生工作区回归并将默认执行端切至 ACE；大于 `paper.ad` 的多页文档目前受上游 ACE 50M 指令步数与 `env.get` 32K 缓冲区上限阻塞，已记入 [上游缺口](plans/evidence/upstream-gaps.md)（G-05、G-06）另行跟进。 [PLAN-006](plans/archived/006-ace-publishing-runtime.md) · [006 结果](plans/evidence/006-results.md)
+ACE 负责出版模板执行。`tools/session-host.mjs` 与原生 `PreviewModel` 显式持有 `engine` 和 `autoIdentity`（含可执行文件路径、版本与 SHA-256），并与 `display.manifest.autoEngine` / `autoVersion` 对齐；同一会话内禁止切换执行端，须关闭并重新打开以隔离旧会话缓存与产物。ACE 失败时报告当前修订的诊断并阻止导出，若有上次成功页则保留其原有版本与身份。`paper.ad` 双栏／单栏已通过 IR、Typst、来源、故障隔离及原生工作区回归并将默认执行端切至 ACE；大于 `paper.ad` 的多页文档曾受上游 ACE 50M 步数与 `env.get` 32K 缓冲上限阻塞（G-05、G-06）；两项已由 AutoDown PLAN-090 修复（默认 ACE 出版改走 `ace_entry.at` 标准输入传完整 UTF-8 正文，宿主对自带入口设置局部 800M 步 / 64 MiB 槽 / 有限墙钟预算），011 已用重建的 AutoMan 在默认 ACE 路径复验 4/5/34 页压力档和 41 页真实稿。 [PLAN-006](plans/archived/006-ace-publishing-runtime.md) · [006 结果](plans/evidence/006-results.md)
 
 AGE 负责 Windows 原生窗口中的实际页面渲染。已通过 V-01～V-04 联合验收（SD-01）：默认入口在 Windows 下先以 RenderQueue + `SurfaceRuntime` 建立窗口宿主（要求 `age/static-scene/1` 能力）并接入 `AgeAppSource` 承载 `App` 工作区，文档、方案、显示修订、`viewportEpoch` 与块出现号协同绑定前台页图与源稿定位；同一次工作流已在 Windows 默认入口实证 ACE 出版、AGE 前台帧、与预览一致的同版本 PDF 导出及退出时零 GPU 靶标泄漏（`releasedTargets: 0`）。 [PLAN-007](plans/archived/007-age-native-workspace.md) · [007 结果](plans/evidence/007-results.md) · [原生工作区规范](specs/native-paper-workspace.md)
 

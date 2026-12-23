@@ -4,7 +4,7 @@ status: in_progress
 feature_name: native-paper-preview-and-export
 author: [codex]
 created_at: 2026-12-04
-updated_at: 2026-12-10
+updated_at: 2026-12-23
 plan_revision: 2
 current_step: 5
 total_steps: 6
@@ -37,7 +37,7 @@ affects: [auto-pub]
 - [x] T-02 实现源稿/大纲→页面、页锚点→源稿的块级定位。使用 001 实测路径。重复出现的锚点可区分；旧页面进入对应源快照，源范围仍一致时才可定位到当前编辑稿。
 - [x] T-03 实现诊断抽屉、键盘定位和恢复。当前版失败时标注上次成功页；当前版重排期间给出明确状态，失败或过期版的导出入口关闭。
 - [x] T-04 实现导出对话框。呈现版式、稿件版本、页数、保存位置及真实检查结果。区分需确认的警告与阻塞错误，接入覆盖确认。用户确认写入前重新核对稿件、方案、资源版本和 PDF 散列；并发变化则停止本次导出并提示重新确认。
-- [ ] T-05 在 Windows 完成安装依赖、运行、退出和重开回放，记录各实际工具版本与字体。Linux 安装和启动单列状态及证据。测量小样稿和长文档的首个可见页、热改及峰值占用。
+- [ ] T-05（Windows 长稿性能已随 011 回填，剩余真实 Linux 桌面）在 Windows 完成安装依赖、运行、退出和重开回放，记录各实际工具版本与字体；011 已补测 41 页真实稿首屏原生可见页帧、三处热改、跳页、缩放、恢复、峰值工作集、缓存与退出释放（[011 结果](evidence/011-results.md)）。Linux 安装与真实桌面启动仍待实机验证，单列证据。
 - [x] T-06 用同一真实稿件逐项核对下面的首版验收。提交操作步骤、原生截图、PDF、SHA-256、版本竞争和故障恢复记录。记录所覆盖的平台及尚需上游修补的缺口。
 
 ## 首版验收
@@ -52,6 +52,6 @@ affects: [auto-pub]
 
 阶段 1 验收采用原生工作区实测和 IME 事件契约回归。AutoUI 原生界面验收和 ACE 接替现有模板运行路径分别记账。
 
-AP-01 的 IME 提交撤销已通过事件回归，微软拼音移出支持范围。AP-02～AP-05 沿用既有原生证据。T-05 仍有长稿性能与真实 Linux 桌面验证待收口。 [004 结果](evidence/004-results.md) · [PLAN-166 消费验收](evidence/ime-undo-166.md)
+AP-01 的 IME 提交撤销已通过事件回归，微软拼音移出支持范围。AP-02～AP-05 沿用既有原生证据。T-05 的 Windows 长稿首屏/热改/峰值占用已随 011 V-03 收口（41 页实稿三轮配对通过）；真实 Linux 桌面安装与启动仍待实机验证。 [004 结果](evidence/004-results.md) · [PLAN-166 消费验收](evidence/ime-undo-166.md)
 
 004 的 Windows 原生流程作为迁移对照。ACE 出版执行、AGE 渲染以及默认入口的双引擎工作流分别由后续计划验收。 [PLAN-006 ACE 出版](archived/006-ace-publishing-runtime.md) · [PLAN-007 AGE 工作区](archived/007-age-native-workspace.md)
