@@ -9,7 +9,7 @@
 | [003 排版会话接入与论文版式](archived/003-publishing-session-and-presets.md) | 出版客户端、双栏/单栏方案、按需取页、revision、来源、诊断与 PDF。 | 复用 AutoDown 085/086；T-04 由 011 收口 | archived（[交付报告](../reports/003-publishing-session-and-presets.md) · [正式复审](../reviews/003-publishing-session-and-presets.md)） |
 | [004 原生论文预览、诊断与 PDF 导出](004-native-paper-preview-and-export.md) | 把文件工作区、原生预览和真实排版接到一起，完成 AP-01～05。 | 001、002、003 后完成联验 | in_progress（AP-01～05 与 Windows 长稿性能已过；T-05 仅剩真实 Linux 桌面安装与启动待验，见 [004 结果](evidence/004-results.md)） |
 | [005 原生界面按图改造](archived/005-native-ui-design-alignment.md) | 对照五张图改造写作工作台、单窗版式区、诊断抽屉和 PDF 导出弹窗，补原生截图与操作验收。 | 使用 001～004 已交付的原生路径、文件状态和排版会话。 | archived（V-01～V-05 通过，V-01 已补齐 125%／150% 实机验收，见 [005 交付报告](../reports/005-native-ui-design-alignment.md)） |
-| [006 ACE 出版模板执行迁移](archived/006-ace-publishing-runtime.md) | 双栏与单栏论文闭环迁移到当前 ACE 执行端。 | 使用 003、004 的已验出版路径作对照，可与 007 探针并行。 | archived（`paper.ad` V-01～V-04 终审通过并合入 `main`，见 [006 交付报告](../reports/006-ace-publishing-runtime.md) · [006 终审](../reviews/006-ace-publishing-runtime.md)；多页上限见 G-05／G-06） |
+| [006 ACE 出版模板执行迁移](archived/006-ace-publishing-runtime.md) | 双栏与单栏论文闭环迁移到当前 ACE 执行端。 | 使用 003、004 的已验出版路径作对照，可与 007 探针并行。 | archived（`paper.ad` V-01～V-04 终审通过并合入 `main`，见 [006 交付报告](../reports/006-ace-publishing-runtime.md) · [006 终审](../reviews/006-ace-publishing-runtime.md)；多页 G-05／G-06 已由 AutoDown 090 解除） |
 | [007 AGE 原生论文工作区适配](archived/007-age-native-workspace.md) | 验证 AGE 页图与输入，接入工作区并完成 ACE／AGE 联验。 | 探针可先启动，Windows 默认入口的联合验收依赖 006 交付。 | archived（V-01～V-04 终审通过并合入 `main`，Windows 默认切为 AGE，`--dpi-unaware` / `--age-scale 1.25,1.5` / 216 DPI 验证，见 [007 交付报告](../reports/007-age-native-workspace.md) · [007 终审](../reviews/007-age-native-workspace.md)） |
 
 ## 第二批 · 可视化写作与多端出版
@@ -28,6 +28,6 @@
 
 001～012 是 AutoPub 仓库内编号。上游缺口以复现证据交给对应仓库取号。
 
-上游缺口已取号，G-01 为 AutoUI PLAN-167，G-02 为 AutoUI PLAN-166，G-03 为 AutoDown PLAN-088，G-04 为 AutoUI PLAN-168；G-05（步数预算）与 G-06（环境变量输入上限）已由 AutoDown PLAN-090 修复（标准输入 `ace_entry.at` 与宿主局部 800M 步/64 MiB 槽预算）[缺口与观察证据](evidence/upstream-gaps.md)
+上游缺口已取号，G-01 为 AutoUI PLAN-167，G-02 为 AutoUI PLAN-166，G-03 为 AutoDown PLAN-088，G-04 为 AutoUI PLAN-168；G-05（步数预算）与 G-06（环境变量输入上限）已由 AutoDown PLAN-090 修复（标准输入 `ace_entry.at` 与宿主局部 800M 步/64 MiB 槽预算）。[缺口与观察证据](evidence/upstream-gaps.md)
 
 001、004 主流程的 125%/150% DPI 已补测。G-02 已通过编辑器事件回归。微软拼音移出支持范围。WSL 上的 Linux 验证见 005 结果第 12 节，真实 Linux 桌面启动仍待验证。 [PLAN-166 消费验收](evidence/ime-undo-166.md) · [005 结果](evidence/005-results.md)

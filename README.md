@@ -10,7 +10,7 @@ Windows AGE 默认打开 AutoDown 可视化编辑器。点击稿件旁的“源�
 
 选中文字后用“配色”（Ctrl+Shift+H）设置字色和底色。方向键选择，Enter 应用，Esc 取消。版式面板的“黑白”将字色改为下划线、底色改为浅灰。输入 `/` 搜索标题、列表、提示或代码块。
 
-构建需要同级 AutoDown 的 `autodown-core` 和已更新的解析器包（AutoDown 089），以及支持 `refresh_inline_styles` 的 AutoUI。使用上游仓库的引擎构建命令更新 `autodown/packages/engine/dist/parser.js`。详见[原生验证记录](docs/plans/evidence/008-results.md)与[配色验证记录](docs/plans/evidence/009-results.md)。
+构建需要同级 `auto-down`（`master` 已含 089 配色、010 静态 HTML 与 090 长稿 stdin 入口）、含原生选区/调色板/`source.autodown` 语法的 `auto-ui`，以及内置预算支持的 `auto-lang`（`e8fbe95a9` 及以上代码）。除完整 `pnpm --filter @autodown/engine build` 外，也可用引擎目录下的 esbuild 0.28.1 显式重打解析器：`./node_modules/.bin/esbuild src/parser.ts --bundle --format=esm --platform=node --outfile=dist/parser.js`。长稿已支持按需取页与 41 页真实稿验收（[011 交付报告](docs/reports/011-long-document-preview.md)）；各已归档计划见[计划索引](docs/plans/README.md)。
 
 - [产品与界面设计](docs/design.md)
 - [交付路线](docs/roadmap.md)
@@ -22,7 +22,7 @@ Windows AGE 默认打开 AutoDown 可视化编辑器。点击稿件旁的“源�
 
 AutoPub 在 Windows 上默认以 AGE RenderQueue + `SurfaceRuntime` 原生窗口运行（启用 `ui-age` 特性；`--backend iced` 或 `AUTOPUB_BACKEND=iced` 保留 Iced 对照与回退路径；也支持 `--age-host <pipe>` / `--age-client <pipe>` 独立双进程与 `--age-scale <倍率>`、`--dpi-unaware`、`--no-age` 调试参数），排版经 `tools/session-host.mjs` 旁车复用同机 AutoDown 085 的 `PreviewSession`。需要同级的 `../auto-ui`、`../auto-lang`、`../auto-down` 检出，以及 `../auto-man` 构建出的 `auto` 可执行文件。
 
-编辑器依赖已包含 AutoUI PLAN-168、PLAN-166、RenderQueue `SurfaceRuntime` 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。默认出版会话现已切换为 ACE（AutoMan `e7f219c` 及之后含多模块脚本入口的 release 构建，`../auto-man/target/release/auto.exe` 优先于 `target/debug`；也可用 `PLAN082_AUTO` 指定）；需要对照旧 AutoVM 路径时，可在打开会话时传入 `engine: 'legacy'` 或设置 `AUTOPUB_AUTO_ENGINE=legacy` 并把 `PLAN082_AUTO` 指向旧版构建（如 AutoMan `dc6edc48`）。`paper.ad` 4 页样稿已通过 ACE + AGE 联合全流程回归；更大篇幅的长文档目前仍受上游 ACE 50M 指令步数与环境变量 32K 缓冲区上限限制。
+编辑器依赖已包含 AutoUI PLAN-168、PLAN-166、RenderQueue `SurfaceRuntime` 和 AutoLang PLAN-1320 的同级源码，宿主初始化使用 `auto-host-runtime`。微软拼音兼容性移出支持范围。默认出版会话现已切换为 ACE（AutoMan `e7f219c` 及之后含多模块脚本入口的 release 构建，`../auto-man/target/release/auto.exe` 优先于 `target/debug`；也可用 `PLAN082_AUTO` 指定）；需要对照旧 AutoVM 路径时，可在打开会话时传入 `engine: 'legacy'` 或设置 `AUTOPUB_AUTO_ENGINE=legacy` 并把 `PLAN082_AUTO` 指向旧版构建（如 AutoMan `dc6edc48`）。`paper.ad` 4 页样稿、4/5/34 页三档压力稿及 41 页非重复真实选编稿均已通过默认 ACE + AGE 路径验收；G-05/G-06 已由 AutoDown PLAN-090 解除（默认入口经标准输入传正文，宿主注入局部 800M 步 / 64 MiB 槽预算）。长稿单次模板求值本身仍较慢（AutoDown 088 跟踪）；旧 `legacy` 在现行 AutoMan 上退役。
 
 `../auto-down` 必须先装依赖并构建引擎：出版层的 `host/doc-parse.mjs` 引用未入库的 `packages/engine/dist/parser.js`，缺少时会话打不开文档。
 
@@ -36,15 +36,21 @@ pnpm --filter @autodown/engine build
 # 1) 排版环境（一次性，在仓库根目录执行）：typst 0.15.2 / pypdfium2 5.15.2 / Pillow 12.3.0
 python -m venv .tools/venv
 .tools/venv/Scripts/python.exe -m pip install --only-binary=:all: -r ../auto-down/autodown/prototypes/publishing/host/preview-requirements.txt
-# 2) 模板执行端（ACE）：优先 ../auto-man/target/release/auto.exe，其次 target/debug；不在该位置时设置 PLAN082_AUTO
-#    （旧 AutoVM 对照可设 AUTOPUB_AUTO_ENGINE=legacy 并把 PLAN082_AUTO 指向旧构建）
-# 3) 构建与启动（取证一律用 release，debug 帧耗时过高）
-cargo build --release
+# 2) 模板执行端（ACE）：默认取 PLAN082_AUTO（未设则 'auto'；harness 优先 release 后 debug）。
+#    本机 ../auto-man/target/debug/auto.exe 仍为旧版（他任务基线占用未覆盖），已验证含 090 预算与 AutoLang e8fbe95a 的 dev 二进制位于：
+$env:PLAN082_AUTO = "D:/autostack/plan-artifacts/autopub-011-tools/auto.exe"
+$env:AUTOPUB_ACE_AUTO = $env:PLAN082_AUTO     # SHA-256 fadea01a717b2863773e6749d6b1c3258116e8708668f3223f2d97e5eb2478cb
+$env:AUTOPUB_AUTO_ENGINE = "ace"
+# 3) 解析器准备（确认 AutoDown parser.ts 变更后 dist/parser.js 最新）：在 ../auto-down/autodown/packages/engine 执行
+#    ./node_modules/.bin/esbuild src/parser.ts --bundle --format=esm --platform=node --outfile=dist/parser.js
+# 4) 构建与启动（长稿正式验收用 release；日常回归用 dev/test）
+cargo build --release --offline --locked
 target/release/auto-pub.exe [路径\稿件.ad]
-# 4) 测试
-cargo test --release                          # 文档状态、锚点、会话模型、工作区 E-01～E-05、编辑器输入法契约
-node --test tests/session.test.mjs            # 出版会话契约 P-01～P-05、T-01、E-01～E-02
-node tests/perf.mjs out.json                  # 4 页与约 30 页样稿的性能观测（当前 30 页在 ACE 上游上限处报错）
+# 5) 测试（日常 dev/test 配置）
+cargo test --offline --locked -- --test-threads=1
+node --test tests/session.test.mjs            # 出版会话契约 P-01～P-05、T-01、E-01～E-02（默认 ACE）
+node --test tests/web-export.test.mjs         # 三套离线网页与配色、失败回滚
+node tests/perf.mjs out.json                  # 4 / 5 / 34 页三档 ACE 观测（默认三档均可成功并释放）
 ```
 
 换 Python 或样稿位置时用环境变量：`AUTOPUB_PYTHON`、`AUTOPUB_AUTODOWN`、`AUTOPUB_SESSION_HOST_FILE`。缺依赖时应用的诊断面板会给出旁车错误，`node tests/drive.mjs` 可直接向旁车发请求排查。

@@ -1,0 +1,177 @@
+{
+  "date": "2026-12-23T00:35:57.897Z",
+  "formulas": {
+    "firstFrame": "median(firstNativeFrameMs) <= 1.10 * baseline",
+    "hotEdit": "median(3 per-site medians of 3 rounds) <= 1.10 * baseline (hotMedianOfAll9 also recorded and checked)",
+    "jump": "median(jumpMid.ms, jumpLast.ms across rounds) <= baseline + 1000ms",
+    "memory": "median(per-round appPeakKiB) <= 1.10 * baseline appPeakKiB median",
+    "cache": "candidate cached/wanted subset of visible +/- 1 page at stable points; candidate only"
+  },
+  "meta": {
+    "date": "2026-12-22T23:17:23.829Z",
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v25.2.1",
+    "baselineExe": "D:\\autostack\\plan-artifacts\\plan-011\\release-isolated\\auto-pub-baseline.exe",
+    "baselineExeSha256": "c983fe1b8d932426774b866fa307c066dc72ef046435b84a8a39b0e39a4b8f7b",
+    "candidateExe": "D:\\autostack\\plan-artifacts\\plan-011\\release-isolated\\auto-pub-candidate.exe",
+    "candidateExeSha256": "1f20232216604f17493b1295c185b0475b4b78d24cec0806b4dfe88b0bf320d8",
+    "autoBin": "D:/autostack/plan-artifacts/plan-011/automan-target/debug/auto.exe",
+    "autoSha256": "fadea01a717b2863773e6749d6b1c3258116e8708668f3223f2d97e5eb2478cb",
+    "sessionHost": "D:\\autostack\\pub-011-wt\\tools\\session-host.mjs",
+    "sessionHostSha256": "fdcbc7c70af135d432f753e4ee91c3289601f6869877bb2ca3600f8c28c4bb34",
+    "autodown": "D:/autostack/auto-down/autodown/prototypes/publishing",
+    "python": "D:/autostack/auto-pub/.tools/venv/Scripts/python.exe",
+    "inputReaderSha256": "a740320b9ccea69db25751324ec65d5fc962fa29666f134f0d61d59a5e091030",
+    "inputManifest": {
+      "sources": [
+        {
+          "blob": "e8f052feb8df8e537a865ff033a30922295116f9",
+          "title": "出版设计"
+        },
+        {
+          "blob": "3c636bafcf75fada15f27e631dc3df4f33877924",
+          "title": "出版原型规范"
+        },
+        {
+          "blob": "f4d9f11e678951297196410aebdfa0a555666083",
+          "title": "写作与工作区设计"
+        },
+        {
+          "blob": "1f3b2ee24dd52c0a91138842d40247532ad79223",
+          "title": "原生工作区规范"
+        },
+        {
+          "blob": "14e1352babe9c88684489588edf44c0250811211",
+          "title": "分页验证"
+        },
+        {
+          "blob": "e794197bf4c642f6a174051cd7d6080ace1ca702",
+          "title": "工作区验证"
+        },
+        {
+          "blob": "c0a42f8e2884fca3b624dc08fddfee34c76ff4f4",
+          "title": "可视化写作验证"
+        },
+        {
+          "blob": "602c649491f3a6336a9968b2afd3d597c0777907",
+          "title": "色彩与块工具验证"
+        },
+        {
+          "blob": "aa79356a1b9d6dcbc1b5f29575fff0f45616ef70",
+          "title": "引擎统一文档设计"
+        },
+        {
+          "blob": "88df81d6548e74a0bb89bcfb6c422cd086f5738b",
+          "title": "引擎架构说明"
+        },
+        {
+          "blob": "36f1d3ac802770ec444861bdbae0b9e6ce3f64f1",
+          "title": "出版规范"
+        }
+      ],
+      "source": {
+        "utf16": 84949,
+        "utf8": 162280,
+        "sha256": "a740320b9ccea69db25751324ec65d5fc962fa29666f134f0d61d59a5e091030"
+      },
+      "wire": {
+        "utf16": 117073,
+        "utf8": 194558,
+        "sha256": "2dda76abcc7f9d5e3b552a773ceaa4a8505b244acae0da93bbf20067ca25cb15"
+      },
+      "edits": [
+        {
+          "before": "首段校读记录",
+          "after": "首段复核记录",
+          "byte": 224
+        },
+        {
+          "before": "中段校读记录",
+          "after": "中段复核记录",
+          "byte": 88861
+        },
+        {
+          "before": "末段校读记录",
+          "after": "末段复核记录",
+          "byte": 162258
+        }
+      ]
+    }
+  },
+  "roundsPlanned": 3,
+  "baseline": {
+    "rounds": 3,
+    "okRounds": 3,
+    "firstNativeFrameMs": 138546.0165,
+    "firstPageImageMs": 138443.90910000002,
+    "settledMs": 138313.4431,
+    "hotMedianOfSiteMedians": 144273.79020000002,
+    "hotSiteMedians": [
+      150780.8858,
+      143002.5348,
+      144273.79020000002
+    ],
+    "hotMedianOfAll9": 144273.79020000002,
+    "jumpCombinedMs": 44635.04995,
+    "jumpMidMs": 43648.95589999999,
+    "jumpLastMs": 46894.416,
+    "appPeakKiB": 1326608,
+    "treePeakKiB": 1425720,
+    "restoreMs": 141301.9938,
+    "pages": [
+      41,
+      41,
+      41
+    ],
+    "cacheBoundedAll": true,
+    "editedPdfShaMatchAll": true,
+    "restoredPdfShaMatchAll": true,
+    "contentAppliedAll": true,
+    "pageTagChangedRounds": 0
+  },
+  "candidate": {
+    "rounds": 3,
+    "okRounds": 3,
+    "firstNativeFrameMs": 141347.5251,
+    "firstPageImageMs": 141313.0901,
+    "settledMs": 141165.0846,
+    "hotMedianOfSiteMedians": 142308.6946,
+    "hotSiteMedians": [
+      142308.6946,
+      137406.46620000002,
+      144956.8975
+    ],
+    "hotMedianOfAll9": 142308.6946,
+    "jumpCombinedMs": 849.0263500000001,
+    "jumpMidMs": 859.2779,
+    "jumpLastMs": 838.7748,
+    "appPeakKiB": 997492,
+    "treePeakKiB": 1101184,
+    "restoreMs": 147136.3725,
+    "pages": [
+      41,
+      41,
+      41
+    ],
+    "cacheBoundedAll": true,
+    "editedPdfShaMatchAll": true,
+    "restoredPdfShaMatchAll": true,
+    "contentAppliedAll": true,
+    "pageTagChangedRounds": 0
+  },
+  "checks": {
+    "allRoundsPassed": true,
+    "firstNativeFrameWithin110": true,
+    "hotEditSiteMedianWithin110": true,
+    "hotEditAll9MedianWithin110": true,
+    "jumpWithinBaselinePlus1s": true,
+    "appPeakMemoryWithin110": true,
+    "candidateCacheBounded": true,
+    "candidatePdfIdentity": true,
+    "candidateContentApplied": true,
+    "candidatePages30to50": true,
+    "candidateDefaultVisual": true
+  },
+  "pass": true
+}

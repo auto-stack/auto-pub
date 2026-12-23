@@ -166,3 +166,5 @@ try {
 - **交叉原生回放（dev 候选构建，阶段全新目录）**：`page-window` 5.5795s（缓存 [15] 与 [29,30]）、`visual` 6.069s、`palette` 5.424s、`web` 4.109s、`notes` 4.696s 均 `pass=true`、退出码 0、`releasedTargets=0`（首次批量冷启动 page-window 2.6s 超时一次已如实保留）。
 
 总判定 `verdict.pass=True`，`checks={"allRoundsPassed": true, "firstNativeFrameWithin110": true, "hotEditSiteMedianWithin110": true, "hotEditAll9MedianWithin110": true, "jumpWithinBaselinePlus1s": true, "appPeakMemoryWithin110": true, "candidateCacheBounded": true, "candidatePdfIdentity": true, "candidateContentApplied": true, "candidatePages30to50": true, "candidateDefaultVisual": true}`。原始逐轮目录、PNG 截图、事件流与 JSON 在验收运行目录中；关键汇总与逐值已折叠进本节。perf 阶段外部机器负载记录在 `verdict.json` 各轮环境字段中。
+
+机器可读汇总副本已入库：[011-v03-verdict.json](011-v03-verdict.json)（含三轮中位数、各项检查布尔值与两侧二进制/AutoMan/输入散列）。
